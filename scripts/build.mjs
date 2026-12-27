@@ -12,6 +12,7 @@ const scripts = [
   'src/shaders.js',
   'src/textures.js',
   'src/meshes.js',
+  'src/characters.js',
   'src/angkot.js',
   'src/city.js',
   'src/audio.js',

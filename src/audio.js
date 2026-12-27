@@ -198,7 +198,7 @@ window.AUDIO = (() => {
     roadFilter.frequency.setTargetAtTime(130 + spdNorm * 580 + (braking && speedKmh > 12 ? 320 : 0), t, 0.06);
     roadGain.gain.setTargetAtTime(spdNorm * 0.18 + (braking && speedKmh > 12 ? 0.07 : 0), t, 0.06);
 
-    // Street ambience swells slightly when cruising slowly past PKL stalls!
+    // Street ambience swells slightly when cruising past PKL stalls or sitting in macet!
     const streetVol = 0.05 + (1.0 - spdNorm * 0.5) * 0.05 + (doorOpen ? 0.04 : 0);
     streetGain.gain.setTargetAtTime(streetVol, t, 0.15);
 
@@ -342,6 +342,7 @@ window.AUDIO = (() => {
   }
 
   function scheduleMusic() {
+    if (nextNoteTime < ctx.currentTime - 0.1) nextNoteTime = ctx.currentTime + 0.04;
     const bpm = musicTrack === 1 ? 130 : (musicTrack === 2 ? 96 : 118);
     const stepDur = 60 / bpm / 4; // 16th note
     while (nextNoteTime < ctx.currentTime + 0.18) {
@@ -350,7 +351,6 @@ window.AUDIO = (() => {
       const t = nextNoteTime;
 
       if (musicTrack === 0) {
-        // Track 0: Jakarta Funk Groove (Energetic & Fun!)
         const roots = [45, 43, 41, 40]; // Am - G - F - E
         const r = roots[bar];
         if (s === 0 || s === 6 || s === 10) playDrum(t, 'kick');
@@ -368,7 +368,6 @@ window.AUDIO = (() => {
           playSynthNote(t, midiToFreq(r + leadNotes[s]), stepDur * 1.7, 'square', 0.04, 1600);
         }
       } else if (musicTrack === 1) {
-        // Track 1: Pantura Koplo / Angkot Energetic Beat!
         const roots = [48, 46, 44, 43];
         const r = roots[bar];
         if (s === 0 || s === 8) playDrum(t, 'kick');
@@ -378,7 +377,6 @@ window.AUDIO = (() => {
         const koploLead = [24, 26, 28, -1, 29, 28, 26, 24, 21, 24, 26, -1, 28, 26, 24, -1];
         if (koploLead[s] >= 0) playSynthNote(t, midiToFreq(r + koploLead[s]), stepDur * 1.3, 'triangle', 0.075, 2400);
       } else {
-        // Track 2: Santai Senja Jakarta (Chill Rhodes)
         const roots = [50, 48, 45, 43];
         const r = roots[bar];
         if (s === 0 || s === 10) playDrum(t, 'kick');
@@ -410,16 +408,18 @@ window.AUDIO = (() => {
   function setMusicTrack(idx) {
     musicTrack = idx % 3;
     musicPlaying = true;
+    if (ctx) nextNoteTime = ctx.currentTime + 0.04;
   }
 
   function toggleMusic() {
     musicPlaying = !musicPlaying;
+    if (musicPlaying && ctx) nextNoteTime = ctx.currentTime + 0.04;
     return musicPlaying;
   }
 
   return {
     init, update, setHorn, playTapBeep, playDoorSlide, playBlinkerTick,
-    setVolumes, setMusicTrack, toggleMusic,
+    playDistantHorn, setVolumes, setMusicTrack, toggleMusic,
     getTrackName: () => ['Jakarta Funk Groove', 'Pantura Koplo Beat', 'Santai Senja Lo-Fi'][musicTrack],
     isMusicPlaying: () => musicPlaying
   };

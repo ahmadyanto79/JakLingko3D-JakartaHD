@@ -218,6 +218,9 @@ uniform float uHeadPower;
 uniform vec3 uCabinLightPos;
 uniform float uCabinPower;
 uniform float uIsVehicle;
+uniform vec3 uTint;
+uniform vec3 uTint2;
+uniform vec3 uSkinTint;
 
 out vec4 fragColor;
 
@@ -353,17 +356,26 @@ void main() {
   float texId = vMat.w;
 
   // Convert stylized sRGB-authored vertex color into true linear space for crisp ACES contrast!
-  vec3 albedo = pow(max(vColor, vec3(0.001)), vec3(1.75));
+  vec3 tintSrgb = vec3(1.0);
+  bool isSkinFrag = false;
+  if (abs(matType - 3.0) > 0.2) {
+    if (abs(vExtra.w - 1.0) < 0.2) tintSrgb = uTint;
+    else if (abs(vExtra.w - 2.0) < 0.2) tintSrgb = uTint2;
+    else if (abs(vExtra.w - 3.0) < 0.2) { tintSrgb = uSkinTint; isSkinFrag = true; }
+  }
+  vec3 albedo = pow(max(vColor * tintSrgb, vec3(0.001)), vec3(1.75));
   float localAO = pow(clamp(vAO, 0.06, 1.0), 1.55);
   float emissive = vExtra.x;
 
-  // Optional Texture Map (Livery / Architectural Facades / Genteng / Paving / Foliage)
+  // Optional Texture Map (Livery / Architectural Facades / Genteng / Paving / Foliage / Face / Cloth)
   if (uHasTex > 0.5) {
     vec4 tCol = texture(uTex, vUV);
     vec3 tLin = pow(max(tCol.rgb, vec3(0.001)), vec3(1.85));
     albedo = albedo * tLin * 1.08;
     float texLum = dot(tCol.rgb, vec3(0.3, 0.59, 0.11));
-    localAO *= mix(0.45, 1.0, smoothstep(0.03, 0.24, texLum));
+    if (abs(texId - 8.0) > 0.2) {
+      localAO *= mix(0.50, 1.0, smoothstep(0.03, 0.22, texLum));
+    }
 
     if (abs(texId - 6.0) < 0.2) {
       // Skyscraper Curtain Wall: Dark/blue panes reflect sky & sun, concrete spandrels stay matte!
@@ -480,7 +492,7 @@ void main() {
 
   // Emissive fast-path (Headlights, brake lights, LED route sign, warung bulbs)
   if (abs(matType - 5.0) < 0.2 || emissive > 0.4) {
-    vec3 emCol = pow(max(vColor, vec3(0.001)), vec3(1.2)) * max(emissive, 1.2);
+    vec3 emCol = pow(max(vColor * tintSrgb, vec3(0.001)), vec3(1.2)) * max(emissive, 1.2);
     if (uHasTex > 0.5) emCol = texture(uTex, vUV).rgb * max(emissive, 1.2);
     fragColor = vec4(emCol, 1.0);
     return;
@@ -557,7 +569,8 @@ void main() {
   }
 
   // Combine all balanced lighting
-  vec3 color = ambient + (Lo1 + Lo2) * mix(0.45, 1.0, localAO) + tarpGlow + rimLight + spotLights;
+  vec3 skinSSS = isSkinFrag ? albedo * vec3(0.42, 0.14, 0.07) * smoothstep(-0.25, 0.65, dot(N, L1)) * shadow : vec3(0.0);
+  vec3 color = ambient + (Lo1 + Lo2) * mix(0.45, 1.0, localAO) + tarpGlow + rimLight + spotLights + skinSSS;
 
   // Subtle atmospheric distance fog blending cleanly into Jakarta horizon
   float fog = smoothstep(200.0, 620.0, distCam);
@@ -568,7 +581,7 @@ void main() {
     outAlpha = mix(0.22, 0.74, pow(max(1.0 - NdotV, 0.0001), 2.1));
   } else if (abs(matType - 7.0) < 0.2) {
     outAlpha = clamp(vExtra.z, 0.0, 0.85);
-    color = mix(uSkyColor, vec3(0.75, 0.78, 0.82), 0.5) * 0.75;
+    color = mix(uSkyColor, vColor, 0.55) * 0.82;
   }
   fragColor = vec4(color, outAlpha);
 }`,

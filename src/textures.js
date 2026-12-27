@@ -456,10 +456,246 @@ window.TEX = (() => {
     return createGLTex(gl, c, false);
   }
 
+  // 10. Realistic Indonesian Human Face Texture (512x512, neutral light base multiplied by uSkinTint)
+  function createFaceTex(gl) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+
+    // Neutral light warm base (actual skin tone comes from uSkinTint)
+    ctx.fillStyle = '#f2eae4';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Soft forehead, temple & cheek sculptural contour shading
+    const templeL = ctx.createRadialGradient(90, 220, 10, 90, 220, 130);
+    templeL.addColorStop(0, 'rgba(130, 88, 72, 0.18)');
+    templeL.addColorStop(1, 'rgba(130, 88, 72, 0)');
+    ctx.fillStyle = templeL; ctx.fillRect(0, 0, 512, 512);
+
+    const templeR = ctx.createRadialGradient(422, 220, 10, 422, 220, 130);
+    templeR.addColorStop(0, 'rgba(130, 88, 72, 0.18)');
+    templeR.addColorStop(1, 'rgba(130, 88, 72, 0)');
+    ctx.fillStyle = templeR; ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle warm cheek & nose blush
+    [[176, 268, 46], [336, 268, 46], [256, 262, 34]].forEach(([bx, by, br]) => {
+      const g = ctx.createRadialGradient(bx, by, 4, bx, by, br);
+      g.addColorStop(0, 'rgba(205, 118, 104, 0.16)');
+      g.addColorStop(1, 'rgba(205, 118, 104, 0)');
+      ctx.fillStyle = g; ctx.fillRect(bx - br, by - br, br * 2, br * 2);
+    });
+
+    // Nose bridge soft specular & under-nose / nostril shadow
+    const noseHi = ctx.createLinearGradient(256, 200, 256, 290);
+    noseHi.addColorStop(0, 'rgba(255, 250, 246, 0.22)');
+    noseHi.addColorStop(1, 'rgba(255, 250, 246, 0.0)');
+    ctx.fillStyle = noseHi; ctx.fillRect(247, 202, 18, 76);
+
+    ctx.fillStyle = 'rgba(72, 42, 34, 0.34)';
+    ctx.beginPath(); ctx.ellipse(244, 290, 8, 5, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(268, 290, 8, 5, 0.2, 0, Math.PI * 2); ctx.fill();
+    const noseBot = ctx.createRadialGradient(256, 295, 2, 256, 295, 26);
+    noseBot.addColorStop(0, 'rgba(110, 68, 54, 0.22)');
+    noseBot.addColorStop(1, 'rgba(110, 68, 54, 0)');
+    ctx.fillStyle = noseBot; ctx.fillRect(226, 270, 60, 48);
+
+    // Subtle skin pores / micro-texture noise so skin isn't plastic
+    for (let i = 0; i < 1400; i++) {
+      const px = hash(i, 71) * 512;
+      const py = hash(i, 83) * 512;
+      ctx.fillStyle = hash(i, 91) > 0.5 ? 'rgba(90, 58, 44, 0.028)' : 'rgba(255, 248, 242, 0.03)';
+      ctx.fillRect(px, py, 2, 2);
+    }
+
+    // Natural Arched Eyebrows & Realistic Eyes (left center ~196, right center ~316, y ~216)
+    [-1, 1].forEach(side => {
+      const ex = 256 + side * 62;
+      const ey = 216;
+
+      // Upper eye socket soft crease shadow
+      const sock = ctx.createRadialGradient(ex, ey - 6, 4, ex, ey - 4, 38);
+      sock.addColorStop(0, 'rgba(95, 58, 46, 0.26)');
+      sock.addColorStop(1, 'rgba(95, 58, 46, 0)');
+      ctx.fillStyle = sock; ctx.fillRect(ex - 42, ey - 42, 84, 72);
+
+      // Tapered eyebrow
+      ctx.save();
+      ctx.strokeStyle = '#251a14';
+      ctx.lineWidth = 7.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ex - side * 26, ey - 24);
+      ctx.quadraticCurveTo(ex + side * 2, ey - 31, ex + side * 28, ey - 22);
+      ctx.stroke();
+      ctx.restore();
+
+      // Eyelid crease line
+      ctx.strokeStyle = 'rgba(85, 48, 36, 0.45)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(ex - 24, ey - 6);
+      ctx.quadraticCurveTo(ex, ey - 17, ex + 24, ey - 5);
+      ctx.stroke();
+
+      // Shaded almond sclera (warm off-white, shaded at edges)
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(ex - 24, ey + 1);
+      ctx.quadraticCurveTo(ex, ey - 13, ex + 24, ey + 1);
+      ctx.quadraticCurveTo(ex, ey + 11, ex - 24, ey + 1);
+      ctx.closePath();
+      ctx.fillStyle = '#ece6e0';
+      ctx.fill();
+      ctx.clip();
+
+      // Rich dark brown Indonesian iris + pupil + highlight catchlight
+      const irisGrad = ctx.createRadialGradient(ex, ey, 2, ex, ey, 11);
+      irisGrad.addColorStop(0, '#120b08');
+      irisGrad.addColorStop(0.45, '#3b2114');
+      irisGrad.addColorStop(0.88, '#28150c');
+      irisGrad.addColorStop(1, '#180c07');
+      ctx.fillStyle = irisGrad;
+      ctx.beginPath(); ctx.arc(ex, ey, 10.5, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#090605';
+      ctx.beginPath(); ctx.arc(ex, ey, 4.8, 0, Math.PI * 2); ctx.fill();
+
+      // Subtle cornea catchlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath(); ctx.arc(ex - 3.2, ey - 3.2, 2.2, 0, Math.PI * 2); ctx.fill();
+
+      // Upper lid cast shadow across top of eyeball
+      ctx.fillStyle = 'rgba(42, 24, 18, 0.25)';
+      ctx.fillRect(ex - 26, ey - 14, 52, 8);
+      ctx.restore();
+
+      // Crisp upper lash line + gentle lower lash shadow
+      ctx.strokeStyle = '#1b110d';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(ex - 25, ey + 1);
+      ctx.quadraticCurveTo(ex, ey - 13, ex + 25, ey + 1);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(85, 50, 38, 0.30)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ex - 20, ey + 3);
+      ctx.quadraticCurveTo(ex, ey + 11, ex + 20, ey + 3);
+      ctx.stroke();
+    });
+
+    // Natural Sculpted Lips (v around 344)
+    ctx.fillStyle = 'rgba(178, 96, 90, 0.85)';
+    ctx.beginPath();
+    ctx.moveTo(222, 344);
+    ctx.quadraticCurveTo(240, 331, 256, 336);
+    ctx.quadraticCurveTo(272, 331, 290, 344);
+    ctx.quadraticCurveTo(256, 358, 222, 344);
+    ctx.fill();
+
+    // Subtle lip crease line & lower lip fullness shadow
+    ctx.strokeStyle = 'rgba(92, 38, 36, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(223, 344);
+    ctx.quadraticCurveTo(256, 348, 289, 344);
+    ctx.stroke();
+
+    const chinSh = ctx.createRadialGradient(256, 368, 2, 256, 368, 34);
+    chinSh.addColorStop(0, 'rgba(105, 62, 48, 0.20)');
+    chinSh.addColorStop(1, 'rgba(105, 62, 48, 0)');
+    ctx.fillStyle = chinSh; ctx.fillRect(216, 346, 80, 56);
+
+    // Subtle neck shadow at very bottom
+    const neckG = ctx.createLinearGradient(0, 420, 0, 512);
+    neckG.addColorStop(0, 'rgba(85, 50, 38, 0)');
+    neckG.addColorStop(1, 'rgba(85, 50, 38, 0.28)');
+    ctx.fillStyle = neckG; ctx.fillRect(0, 420, 512, 92);
+
+    return createGLTex(gl, c, false);
+  }
+
+  // 11. Realistic Everyday Indonesian Clothing & Fabric Atlas (512x512, 4 Quadrants: Batik, Kemeja+Lanyard, Jaket/Ojol, Kaos/Denim)
+  function createClothAtlasTex(gl) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+
+    // Quadrant 0 (TL: 0..256, 0..256): Batik Modern Nusantara + Collar/Button Placket
+    ctx.fillStyle = '#e8e6e1';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 12; y < 256; y += 28) {
+      for (let x = 12; x < 256; x += 28) {
+        ctx.strokeStyle = 'rgba(42, 34, 28, 0.28)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(180, 145, 78, 0.25)';
+        ctx.beginPath(); ctx.arc(x + 14, y + 14, 4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.fillStyle = 'rgba(28, 26, 24, 0.16)';
+    ctx.fillRect(123, 0, 10, 256); // center button placket
+    for (let b = 26; b < 240; b += 38) {
+      ctx.fillStyle = 'rgba(240, 240, 238, 0.85)';
+      ctx.beginPath(); ctx.arc(128, b, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Quadrant 1 (TR: 256..512, 0..256): Kemeja Kerja / Seragam + Pocket + Commuter Lanyard
+    ctx.fillStyle = '#eef0f3';
+    ctx.fillRect(256, 0, 256, 256);
+    ctx.fillStyle = 'rgba(30, 38, 48, 0.12)';
+    for (let y = 0; y < 256; y += 6) ctx.fillRect(256, y, 256, 1);
+    ctx.fillStyle = 'rgba(20, 26, 36, 0.16)';
+    ctx.fillRect(380, 0, 8, 256);
+    ctx.strokeStyle = 'rgba(30, 36, 46, 0.26)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(410, 76, 46, 54); // chest pocket
+    // Lanyard ID card strap
+    ctx.strokeStyle = 'rgba(14, 116, 144, 0.65)';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(334, 0); ctx.lineTo(384, 142); ctx.lineTo(434, 0); ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(370, 138, 28, 38);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(374, 143, 20, 9);
+
+    // Quadrant 2 (BL: 0..256, 256..512): Jaket / Hoodie / Ojol Streetwear w/ Zipper & Reflective Tape
+    ctx.fillStyle = '#dcdde0';
+    ctx.fillRect(0, 256, 256, 256);
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = hash(i, 41) > 0.5 ? 'rgba(20,24,28,0.05)' : 'rgba(255,255,255,0.04)';
+      ctx.fillRect(hash(i, 42) * 256, 256 + hash(i, 43) * 256, 3, 2);
+    }
+    ctx.fillStyle = '#20262e';
+    ctx.fillRect(124, 256, 8, 256); // center zipper
+    ctx.fillStyle = 'rgba(240, 245, 250, 0.52)'; // reflective chest strip
+    ctx.fillRect(0, 376, 256, 10);
+
+    // Quadrant 3 (BR: 256..512, 256..512): Casual Cotton Knit / Denim Twill & Waist Creases
+    ctx.fillStyle = '#e6e8ec';
+    ctx.fillRect(256, 256, 256, 256);
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = hash(i, 61) > 0.5 ? 'rgba(20,24,32,0.055)' : 'rgba(255,255,255,0.04)';
+      ctx.fillRect(256 + hash(i, 62) * 256, 256 + hash(i, 63) * 256, 4, 2);
+    }
+    // Natural horizontal fabric folds
+    for (let f = 290; f < 500; f += 44) {
+      const fg = ctx.createLinearGradient(256, f, 256, f + 18);
+      fg.addColorStop(0, 'rgba(20, 24, 30, 0)');
+      fg.addColorStop(0.5, 'rgba(20, 24, 30, 0.14)');
+      fg.addColorStop(1, 'rgba(20, 24, 30, 0)');
+      ctx.fillStyle = fg; ctx.fillRect(256, f, 256, 18);
+    }
+
+    return createGLTex(gl, c, false);
+  }
+
   return {
     createSkyscraperTex, createWallPlasterTex, createGentengTex, createSidewalkTex,
     createFoliageTex, createWoodTex, createStoneTex,
     createAngkotLivery, createLedBoard, updateLedBoard,
-    createWarungBannerTex, createPlateTex, createContactShadowTex
+    createWarungBannerTex, createPlateTex, createContactShadowTex,
+    createFaceTex, createClothAtlasTex
   };
 })();

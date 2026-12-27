@@ -48,7 +48,8 @@ window.RENDERER = (() => {
     const uPBR    = getUniforms(gl, pbrProg, [
       'uModel', 'uNormalMat', 'uVP', 'uLightVP', 'uTime', 'uShadowMap', 'uTex', 'uHasTex',
       'uCamPos', 'uSunDir', 'uSunColor', 'uFillDir', 'uFillColor', 'uSkyColor', 'uGroundColor',
-      'uNightFactor', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle'
+      'uNightFactor', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle',
+      'uTint', 'uTint2', 'uSkinTint'
     ]);
     const uSSAO   = getUniforms(gl, ssaoProg, ['uDepthTex', 'uInvProj', 'uProj', 'uResolution']);
     const uComp   = getUniforms(gl, compProg, ['uSceneTex', 'uSsaoTex', 'uDepthTex', 'uResolution', 'uExposure', 'uUseSSAO']);
@@ -290,14 +291,10 @@ window.RENDERER = (() => {
       gl.bindTexture(gl.TEXTURE_2D, shadowTex);
       gl.uniform1i(uPBR.uShadowMap, 0);
 
-      for (let i = 0; i < drawCallsOpaque.length; i++) {
-        const dc = drawCallsOpaque[i];
-        const m = dc.model || idMat;
-        gl.uniformMatrix4fv(uPBR.uModel, false, m);
-        if (dc.model) {
-          // Extract upper-left inverse transpose for normal matrix
+      const defaultWhite = [1, 1, 1];
+      function setNormalMat(m, hasModel) {
+        if (hasModel) {
           mat4Invert(normalMat, m);
-          // Transpose upper 3x3 manually into normalMat
           const n01 = normalMat[1], n02 = normalMat[2], n12 = normalMat[6];
           normalMat[1] = normalMat[4]; normalMat[4] = n01;
           normalMat[2] = normalMat[8]; normalMat[8] = n02;
@@ -308,7 +305,17 @@ window.RENDERER = (() => {
         } else {
           gl.uniformMatrix4fv(uPBR.uNormalMat, false, idMat);
         }
+      }
+
+      for (let i = 0; i < drawCallsOpaque.length; i++) {
+        const dc = drawCallsOpaque[i];
+        const m = dc.model || idMat;
+        gl.uniformMatrix4fv(uPBR.uModel, false, m);
+        setNormalMat(m, Boolean(dc.model));
         gl.uniform1f(uPBR.uIsVehicle, dc.isVehicle ? 1.0 : 0.0);
+        gl.uniform3fv(uPBR.uTint, dc.tint || defaultWhite);
+        gl.uniform3fv(uPBR.uTint2, dc.tint2 || defaultWhite);
+        gl.uniform3fv(uPBR.uSkinTint, dc.skinTint || defaultWhite);
         if (dc.doubleSided) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
 
         gl.activeTexture(gl.TEXTURE1);
@@ -332,8 +339,11 @@ window.RENDERER = (() => {
         const dc = drawCallsTransparent[i];
         const m = dc.model || idMat;
         gl.uniformMatrix4fv(uPBR.uModel, false, m);
-        gl.uniformMatrix4fv(uPBR.uNormalMat, false, m);
+        setNormalMat(m, Boolean(dc.model));
         gl.uniform1f(uPBR.uIsVehicle, dc.isVehicle ? 1.0 : 0.0);
+        gl.uniform3fv(uPBR.uTint, dc.tint || defaultWhite);
+        gl.uniform3fv(uPBR.uTint2, dc.tint2 || defaultWhite);
+        gl.uniform3fv(uPBR.uSkinTint, dc.skinTint || defaultWhite);
         if (dc.doubleSided) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, dc.tex || whiteTex);

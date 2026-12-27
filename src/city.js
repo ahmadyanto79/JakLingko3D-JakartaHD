@@ -1,10 +1,24 @@
-// Realistic 3D Jakarta City Generator: Multi-Tiered Skyscrapers, Ruko, Indonesian Perumahan, Detailed PKL Street Vendors & Organic Trees
+// Realistic 3D Jakarta City Generator (Chunked Spatial Batches, Fixed Halts/Winding, PKL Spots, Macet vs Lancar Profiles & Round-Trip Routes)
 window.CITY = (() => {
   const { MeshBuilder } = window.MESHES;
   const GRID = [-440, -220, 0, 220, 440];
   const ROAD_HALF = 8.0;     // 16m asphalt road
   const SIDEWALK_OUT = 11.8; // 3.8m sidewalks each side
   const CURB_Y = 0.16;
+
+  // Authentic Jakarta Corridor Traffic Profiles (CBD & Pasar corridors macet padat, arterials/outer lanes lancar!)
+  // True = MACET PADAT, False = JALAN LANCAR
+  const MACET_HORIZ = [false, true, true, false, false];  // z = -220, z = 0 (Tanah Abang - Thamrin - Senen) MACET!
+  const MACET_VERT  = [false, false, true, true, false];  // x = 0 (Sudirman - Harmoni - Kota), x = 220 MACET!
+
+  function isRoadCongested(horiz, gridIdx, posAlong = 0) {
+    // Downtown/central segments of marked arteries jam heavily; outer suburban fringes move smoothly!
+    const base = horiz ? MACET_HORIZ[gridIdx] : MACET_VERT[gridIdx];
+    if (base && Math.abs(posAlong) < 340) return true;
+    // Also occasional bottleneck near Pasar / Junction (-220..0) on gridIdx=1 horiz
+    if (!horiz && gridIdx === 1 && posAlong > -180 && posAlong < 80) return true;
+    return false;
+  }
 
   function makeRng(seed) {
     let s = seed | 0;
@@ -17,13 +31,6 @@ window.CITY = (() => {
   function isOnMainRoad(x, z) {
     for (let i = 0; i < GRID.length; i++) {
       if (Math.abs(x - GRID[i]) <= ROAD_HALF || Math.abs(z - GRID[i]) <= ROAD_HALF) return true;
-    }
-    return false;
-  }
-
-  function isInRoadCorridor(x, z) {
-    for (let i = 0; i < GRID.length; i++) {
-      if (Math.abs(x - GRID[i]) <= SIDEWALK_OUT || Math.abs(z - GRID[i]) <= SIDEWALK_OUT) return true;
     }
     return false;
   }
@@ -43,19 +50,14 @@ window.CITY = (() => {
 
   function buildJakartaWorld(gl) {
     const rng = makeRng(202612);
+    speedBumps.length = 0;
 
-    // Distinct Textured PBR Batches (Zero cartoonish flat blocks!)
-    const roadMesh       = new MeshBuilder(); // Asphalt, markings, Monas, lights, tarps, metal, glass, rust
-    const sidewalkMesh   = new MeshBuilder(); // Conblock sidewalk & yard paving (texSidewalk, texId=7)
-    const skyscraperMesh = new MeshBuilder(); // Glass curtain-wall towers (texSkyscraper, texId=6)
-    const wallMesh       = new MeshBuilder(); // Stucco plaster & concrete walls (texWall, texId=7)
-    const stoneMesh      = new MeshBuilder(); // Batu Alam stone bases & pillars (texStone, texId=7)
-    const gentengMesh    = new MeshBuilder(); // Terracotta clay roof tiles (texGenteng, texId=7)
-    const woodMesh       = new MeshBuilder(); // Wood PKL gerobak, tables, doors (texWood, texId=7)
-    const foliageMesh    = new MeshBuilder(); // Organic botanical tree crowns (texFoliage, texId=7)
-    const bannerMesh     = new MeshBuilder(); // Upright Warung Lamongan spanduk banners
-
-    const colliders = [];
+    // Global Base Roadway Mesh (Asphalt, Markings, Zebra Crossings, Speed Bumps)
+    const roadBaseMesh = new MeshBuilder();
+    const colliders = [];     // AABB colliders: buildings, fenced yards, Monas
+    const circleObs = [];     // Smooth circular obstacles: trees, light poles
+    const pklSpots = [];      // { x, z, dirX, dirZ, kind } for live crowd/vendors
+    const sidewalkLoops = []; // Per block sidewalk square bounds { x0, x1, z0, z1 }
 
     const asphaltCol = [0.16, 0.17, 0.19];
     const chromeMat  = { matType: 1, rough: 0.04, metal: 0.99 };
@@ -68,472 +70,61 @@ window.CITY = (() => {
     const paveMat    = { texId: 7, rough: 0.86, metal: 0.02, tileUV: 0.32 };
     const leafMat    = { texId: 7, rough: 0.88, metal: 0.0 };
 
-    // 1. Base City Ground Plane & Road Network
-    roadMesh.addBox(0, -0.06, 0, 1280, 0.10, 1280, [0.14, 0.17, 0.12], { aoTop: 0.85, aoBot: 0.5, rough: 0.95 });
+    // 1. Base City Ground Plane & Asphalt Roads (FIXED CCW UP-FACING WINDING!)
+    roadBaseMesh.addBox(0, -0.06, 0, 1280, 0.10, 1280, [0.14, 0.17, 0.12], { aoTop: 0.85, aoBot: 0.5, rough: 0.95 });
 
-    const blockCenters = [-330, -110, 110, 330];
-    const blockSize = 220 - SIDEWALK_OUT * 2; // 196.4m
-
-    for (let bx of blockCenters) {
-      for (let bz of blockCenters) {
-        // Textured Conblock Sidewalk Slab (dark crevice base!)
-        sidewalkMesh.addBox(bx, 0.08, bz, blockSize + 7.6, 0.16, blockSize + 7.6, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.96, aoBot: 0.22 });
-        // Grass/Soil inner courtyard base
-        roadMesh.addBox(bx, 0.164, bz, blockSize, 0.02, blockSize, [0.18, 0.26, 0.14], { aoTop: 0.85, aoBot: 0.45, rough: 0.95 });
-        // Yellow-Black Jakarta Kanstin Curbs + Drainage Grates ("Got Trotoar" dark slots!)
-        const edge = (blockSize + 7.6) * 0.5;
-        for (let k = -edge + 6; k <= edge - 6; k += 8) {
-          const isYel = Math.abs(Math.round(k / 8)) % 2 === 0;
-          const cCol = isYel ? [0.82, 0.62, 0.06] : [0.10, 0.11, 0.13];
-          roadMesh.addBox(bx + k, 0.09, bz + edge, 3.6, 0.18, 0.22, cCol, { aoTop: 0.9, aoBot: 0.14 });
-          roadMesh.addBox(bx + k, 0.09, bz - edge, 3.6, 0.18, 0.22, cCol, { aoTop: 0.9, aoBot: 0.14 });
-          roadMesh.addBox(bx + edge, 0.09, bz + k, 0.22, 0.18, 3.6, cCol, { aoTop: 0.9, aoBot: 0.14 });
-          roadMesh.addBox(bx - edge, 0.09, bz + k, 0.22, 0.18, 3.6, cCol, { aoTop: 0.9, aoBot: 0.14 });
-          // Roadside drainage slots every 32m
-          if (Math.abs(k) % 32 < 4) {
-            roadMesh.addBox(bx + k, 0.012, bz + edge - 0.35, 1.2, 0.02, 0.36, [0.02, 0.02, 0.03], { aoTop: 0.08, aoBot: 0.05 });
-            roadMesh.addBox(bx + k, 0.012, bz - edge + 0.35, 1.2, 0.02, 0.36, [0.02, 0.02, 0.03], { aoTop: 0.08, aoBot: 0.05 });
-          }
-        }
-      }
-    }
-
-    // Outer perimeter sidewalks
-    [[0, 520, 1180, 136], [0, -520, 1180, 136], [520, 0, 136, 900], [-520, 0, 136, 900]].forEach(([ox, oz, ow, od]) => {
-      sidewalkMesh.addBox(ox, 0.08, oz, ow, 0.16, od, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.95, aoBot: 0.25 });
-    });
-
-    // Asphalt Roadways & Markings
     for (let g of GRID) {
-      roadMesh.addQuad([g - ROAD_HALF, 0.002, -520], [g + ROAD_HALF, 0.002, -520], [g + ROAD_HALF, 0.002, 520], [g - ROAD_HALF, 0.002, 520],
-        [0, 1, 0], [[0, 0], [1, 0], [1, 40], [0, 40]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 });
-      roadMesh.addQuad([-520, 0.001, g + ROAD_HALF], [520, 0.001, g + ROAD_HALF], [520, 0.001, g - ROAD_HALF], [-520, 0.001, g - ROAD_HALF],
-        [0, 1, 0], [[0, 0], [40, 0], [40, 1], [0, 1]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 });
+      // North-South Road (normal strictly +Y = CCW: [-X,+Z] -> [+X,+Z] -> [+X,-Z] -> [-X,-Z])
+      roadBaseMesh.addQuad(
+        [g - ROAD_HALF, 0.002, 520], [g + ROAD_HALF, 0.002, 520],
+        [g + ROAD_HALF, 0.002, -520], [g - ROAD_HALF, 0.002, -520],
+        [0, 1, 0], [[0, 0], [1, 0], [1, 40], [0, 40]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
+      );
+      // East-West Road (+Y CCW)
+      roadBaseMesh.addQuad(
+        [-520, 0.001, g + ROAD_HALF], [520, 0.001, g + ROAD_HALF],
+        [520, 0.001, g - ROAD_HALF], [-520, 0.001, g - ROAD_HALF],
+        [0, 1, 0], [[0, 0], [40, 0], [40, 1], [0, 1]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
+      );
 
       for (let seg = -490; seg <= 490; seg += 14) {
         let insideInter = false;
         for (let g2 of GRID) if (Math.abs(seg - g2) < 12) insideInter = true;
         if (insideInter) continue;
-        roadMesh.addBox(g, 0.006, seg, 0.22, 0.008, 12.0, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadMesh.addBox(g - 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadMesh.addBox(g + 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g, 0.006, seg, 0.22, 0.008, 12.0, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g - 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g + 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
 
-        roadMesh.addBox(seg, 0.005, g, 12.0, 0.008, 0.22, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadMesh.addBox(seg, 0.005, g - 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadMesh.addBox(seg, 0.005, g + 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.005, g, 12.0, 0.008, 0.22, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.005, g - 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.005, g + 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
       }
     }
 
-    // Zebra crossings & Realistic Traffic Light Cantilevers
-    for (let gx of GRID) {
-      for (let gz of GRID) {
+    // Zebra Crossings & Intersection Traffic Signal Gantries (Signal LEDs drawn dynamically per phase!)
+    const intersections = [];
+    for (let ix = 0; ix < GRID.length; ix++) {
+      for (let iz = 0; iz < GRID.length; iz++) {
+        const gx = GRID[ix], gz = GRID[iz];
         for (let s = -6; s <= 6; s += 1.6) {
-          roadMesh.addBox(gx + s, 0.007, gz - 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadMesh.addBox(gx + s, 0.007, gz + 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadMesh.addBox(gx - 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadMesh.addBox(gx + 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + s, 0.007, gz - 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + s, 0.007, gz + 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx - 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
         }
         [[gx - 9.8, gz - 9.8, 1], [gx + 9.8, gz + 9.8, -1]].forEach(([px, pz, dir]) => {
-          roadMesh.addCylinder(px, 0.35, pz, 0.20, 0.25, 0.48, 8, 'y', [0.46, 0.20, 0.09], rustMat);
-          roadMesh.addCylinder(px, 3.1, pz, 0.09, 0.12, 5.4, 8, 'y', [0.22, 0.24, 0.27], { aoTop: 0.95, aoBot: 0.3, rough: 0.45, metal: 0.7 });
-          roadMesh.addBox(px + dir * 1.4, 5.65, pz, 2.9, 0.12, 0.12, [0.25, 0.27, 0.30], { metal: 0.7, rough: 0.4 });
-          roadMesh.addBox(px + dir * 2.4, 5.30, pz, 0.40, 0.96, 0.32, [0.08, 0.09, 0.10], { aoTop: 0.9, aoBot: 0.35 });
-          roadMesh.addBox(px + dir * 2.4, 5.62, pz + 0.17, 0.18, 0.18, 0.04, [0.1, 0.95, 0.35], { matType: 5, emissive: 2.2 });
-          roadMesh.addBox(px + dir * 2.4, 5.30, pz + 0.17, 0.18, 0.18, 0.04, [1.0, 0.70, 0.05], { matType: 5, emissive: 0.8 });
+          roadBaseMesh.addCylinder(px, 0.35, pz, 0.20, 0.25, 0.48, 8, 'y', [0.46, 0.20, 0.09], rustMat);
+          roadBaseMesh.addCylinder(px, 3.1, pz, 0.09, 0.12, 5.4, 8, 'y', [0.22, 0.24, 0.27], { aoTop: 0.95, aoBot: 0.3, rough: 0.45, metal: 0.7 });
+          roadBaseMesh.addBox(px + dir * 1.4, 5.65, pz, 2.9, 0.12, 0.12, [0.25, 0.27, 0.30], { metal: 0.7, rough: 0.4 });
+          roadBaseMesh.addBox(px + dir * 2.4, 5.30, pz, 0.40, 0.96, 0.32, [0.08, 0.09, 0.10], { aoTop: 0.9, aoBot: 0.35 });
+          circleObs.push({ x: px, z: pz, r: 0.4 });
         });
-      }
-    }
-
-    // === REALISTIC ORGANIC TROPICAL TREES (NO MORE CUBE TREES!) ===
-    function addTree(tx, tz, scale = 1.0, isPalm = false) {
-      const baseY = CURB_Y;
-      // Tree soil planter curb ring (realistic sidewalk tree pit!)
-      stoneMesh.addBox(tx, baseY + 0.08, tz, 1.35 * scale, 0.16, 1.35 * scale, [0.62, 0.60, 0.56], { ...stoneMat, aoTop: 0.85, aoBot: 0.2 });
-
-      if (isPalm) {
-        // Tapered curved segmented Royal/Coconut Palm trunk
-        for (let seg = 0; seg < 4; seg++) {
-          const sy = baseY + (seg + 0.5) * 1.55 * scale;
-          const ox = seg * 0.08 * scale;
-          roadMesh.addCylinder(tx + ox, sy, tz, (0.20 - seg * 0.025) * scale, (0.23 - seg * 0.025) * scale, 1.62 * scale, 8, 'y', [0.38, 0.32, 0.26], { aoTop: 0.85, aoBot: 0.35, rough: 0.94 });
-        }
-        // 8 Graceful Curved Palm Fronds
-        const topX = tx + 0.28 * scale, topY = baseY + 6.1 * scale;
-        for (let a = 0; a < 8; a++) {
-          const ang = (a / 8) * Math.PI * 2 + 0.2;
-          const dx = Math.cos(ang), dz = Math.sin(ang);
-          foliageMesh.addOrganicCrown(topX + dx * 1.35 * scale, topY + 0.2 * scale, tz + dz * 1.35 * scale, 1.15 * scale, 0.28 * scale, 0.55 * scale, [0.48, 0.72, 0.38], leafMat);
-          foliageMesh.addOrganicCrown(topX + dx * 2.35 * scale, topY - 0.35 * scale, tz + dz * 2.35 * scale, 0.85 * scale, 0.22 * scale, 0.42 * scale, [0.42, 0.66, 0.32], leafMat);
-        }
-      } else {
-        // Realistic Jakarta Angsana / Trembesi Shade Tree (Forked Trunk + Multi-Lobed Organic Leaf Canopy!)
-        woodMesh.addCylinder(tx, baseY + 1.45 * scale, tz, 0.21 * scale, 0.34 * scale, 2.9 * scale, 8, 'y', [0.42, 0.32, 0.24], { ...woodMat, aoTop: 0.85, aoBot: 0.2 });
-        woodMesh.addCylinder(tx - 0.42 * scale, baseY + 2.9 * scale, tz + 0.2 * scale, 0.12 * scale, 0.18 * scale, 1.5 * scale, 7, 'y', [0.42, 0.32, 0.24], woodMat);
-        woodMesh.addCylinder(tx + 0.42 * scale, baseY + 3.0 * scale, tz - 0.2 * scale, 0.12 * scale, 0.18 * scale, 1.6 * scale, 7, 'y', [0.42, 0.32, 0.24], woodMat);
-
-        // Multi-lobed organic rounded leaf clusters (zero boxes!)
-        const cCol1 = [0.58, 0.78, 0.46];
-        const cCol2 = [0.48, 0.70, 0.38];
-        const cCol3 = [0.64, 0.84, 0.50];
-        foliageMesh.addOrganicCrown(tx, baseY + 4.35 * scale, tz, 2.15 * scale, 1.55 * scale, 2.05 * scale, cCol1, leafMat);
-        foliageMesh.addOrganicCrown(tx - 1.15 * scale, baseY + 3.75 * scale, tz + 0.65 * scale, 1.45 * scale, 1.15 * scale, 1.40 * scale, cCol2, leafMat);
-        foliageMesh.addOrganicCrown(tx + 1.10 * scale, baseY + 3.95 * scale, tz - 0.55 * scale, 1.40 * scale, 1.20 * scale, 1.45 * scale, cCol3, leafMat);
-        foliageMesh.addOrganicCrown(tx + 0.25 * scale, baseY + 5.15 * scale, tz + 0.35 * scale, 1.30 * scale, 1.05 * scale, 1.25 * scale, cCol3, leafMat);
-      }
-    }
-
-    // === REALISTIC PEDAGANG KAKI LIMA (PKL): WARUNG TENDA & GEROBAK BAKSO ===
-    function addPKLStall(px, pz, rotAxis, kind, rngFn) {
-      const y = CURB_Y;
-      const tarpColors = [
-        [0.05, 0.44, 0.88], // Biru Terpal Warung
-        [0.92, 0.40, 0.06], // Oranye Terang
-        [0.08, 0.58, 0.32], // Hijau Segar
-        [0.88, 0.66, 0.08]  // Kuning Cerah
-      ];
-      const tCol = tarpColors[Math.floor(rngFn() * tarpColors.length)];
-
-      if (kind === 'warung') {
-        const w = rotAxis === 'z' ? 2.6 : 4.6;
-        const d = rotAxis === 'z' ? 4.6 : 2.6;
-        const hx = w * 0.46, hz = d * 0.46;
-
-        // 4 Steel Scaffolding Poles with rusty lower sleeves & diagonal bamboo/pipe corner braces!
-        [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]].forEach(([ox, oz]) => {
-          roadMesh.addCylinder(px + ox, y + 0.28, pz + oz, 0.04, 0.055, 0.56, 6, 'y', [0.46, 0.20, 0.08], rustMat);
-          roadMesh.addCylinder(px + ox, y + 1.48, pz + oz, 0.032, 0.034, 1.92, 6, 'y', [0.78, 0.80, 0.84], { aoTop: 0.9, aoBot: 0.3, rough: 0.42, metal: 0.65 });
+        intersections.push({
+          gx, gz,
+          phaseOffset: ((ix * 3 + iz * 5) % 4) * 4.0,
+          lampNS: [gx - 7.4, 5.30, gz - 9.8],
+          lampEW: [gx + 7.4, 5.30, gz + 9.8]
         });
-        // Ridge beam & side eaves framing
-        roadMesh.addBox(px, y + 2.46, pz, rotAxis === 'z' ? 0.06 : w, 0.06, rotAxis === 'z' ? d : 0.06, [0.48, 0.22, 0.10], rustMat);
-
-        // SUN-PENETRATED TRANSLUCENT TARP ROOF ("terpal nya nyala ditembus matahari")
-        roadMesh.addTarpSheet(px, y + 2.52, pz, w + 0.45, d + 0.45, 0.20, 5, 6, tCol, 1.35);
-
-        // Upright Double-Sided Weathered Warung Lamongan Banner
-        const by0 = y + 0.90, by1 = y + 1.88;
-        if (rotAxis === 'z') {
-          const bx = px + (px > 0 ? 1.22 : -1.22);
-          const z0 = pz - d * 0.45, z1 = pz + d * 0.45;
-          bannerMesh.addQuad([bx,by0,z1],[bx,by0,z0],[bx,by1,z0],[bx,by1,z1],[1,0,0],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
-          bannerMesh.addQuad([bx-0.02,by0,z0],[bx-0.02,by0,z1],[bx-0.02,by1,z1],[bx-0.02,by1,z0],[-1,0,0],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
-        } else {
-          const bz = pz + (pz > 0 ? 1.22 : -1.22);
-          const x0 = px - w * 0.45, x1 = px + w * 0.45;
-          bannerMesh.addQuad([x0,by0,bz],[x1,by0,bz],[x1,by1,bz],[x0,by1,bz],[0,0,1],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
-          bannerMesh.addQuad([x1,by0,bz-0.02],[x0,by0,bz-0.02],[x0,by1,bz-0.02],[x1,by1,bz-0.02],[0,0,-1],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
-        }
-
-        // Realistic Wooden Dining Table with Taplak Plastik, Condiment Jars & 4 Individual Table Legs!
-        const tw = rotAxis === 'z' ? 0.78 : 2.15;
-        const td = rotAxis === 'z' ? 2.15 : 0.78;
-        woodMesh.addBox(px, y + 0.74, pz, tw, 0.05, td, [0.85, 0.74, 0.58], woodMat);
-        // Tablecloth runner strip
-        roadMesh.addBox(px, y + 0.77, pz, tw * 0.72, 0.015, td * 0.82, [0.82, 0.16, 0.14], { rough: 0.45 });
-        // 4 slim wooden table legs grounded cleanly on sidewalk
-        [[-tw*0.42, -td*0.42], [tw*0.42, -td*0.42], [-tw*0.42, td*0.42], [tw*0.42, td*0.42]].forEach(([lx, lz]) => {
-          woodMesh.addBox(px + lx, y + 0.36, pz + lz, 0.06, 0.72, 0.06, [0.55, 0.42, 0.28], woodMat);
-        });
-        // Condiment tray: Kecap bottle, Sambal jar, Tissue box!
-        roadMesh.addCylinder(px + 0.1, y + 0.86, pz - 0.15, 0.04, 0.045, 0.18, 8, 'y', [0.18, 0.08, 0.04], { rough: 0.2 });
-        roadMesh.addCylinder(px - 0.08, y + 0.84, pz + 0.1, 0.045, 0.045, 0.12, 8, 'y', [0.82, 0.14, 0.08], { rough: 0.25 });
-        roadMesh.addBox(px, y + 0.82, pz + 0.28, 0.18, 0.09, 0.12, [0.12, 0.48, 0.82], { rough: 0.5 });
-
-        // Long Wooden Bench (Bangku Panjang) + Round Cylindrical Plastic Stools (Kursi Bakso)!
-        const bxOff = rotAxis === 'z' ? -0.78 : 0;
-        const bzOff = rotAxis === 'z' ? 0 : -0.78;
-        woodMesh.addBox(px + bxOff, y + 0.44, pz + bzOff, rotAxis === 'z' ? 0.32 : 1.95, 0.05, rotAxis === 'z' ? 1.95 : 0.32, [0.78, 0.62, 0.44], woodMat);
-        woodMesh.addBox(px + bxOff, y + 0.21, pz + bzOff - (rotAxis === 'z' ? 0.78 : 0), 0.28, 0.42, 0.06, [0.58, 0.44, 0.30], woodMat);
-        woodMesh.addBox(px + bxOff, y + 0.21, pz + bzOff + (rotAxis === 'z' ? 0.78 : 0), 0.28, 0.42, 0.06, [0.58, 0.44, 0.30], woodMat);
-
-        const stoolCols = [[0.86, 0.16, 0.14], [0.12, 0.44, 0.84]];
-        for (let s = 0; s < 3; s++) {
-          const off = (s - 1) * 0.85;
-          const sx = rotAxis === 'z' ? px + 0.74 : px + off;
-          const sz = rotAxis === 'z' ? pz + off : pz + 0.74;
-          roadMesh.addCylinder(sx, y + 0.23, sz, 0.14, 0.17, 0.46, 10, 'y', stoolCols[s % 2], { aoTop: 0.92, aoBot: 0.22, rough: 0.38 });
-        }
-
-        // Prep Stove Station + Chrome Wok + Iconic Green 3kg Melon LPG Gas Tank ("Tabung Gas 3kg")!
-        const stX = rotAxis === 'z' ? px : px + w * 0.34;
-        const stZ = rotAxis === 'z' ? pz + d * 0.34 : pz;
-        woodMesh.addBox(stX, y + 0.45, stZ, 0.68, 0.86, 0.62, [0.72, 0.56, 0.38], woodMat);
-        roadMesh.addCylinder(stX, y + 0.94, stZ, 0.24, 0.18, 0.14, 12, 'y', [0.95, 0.97, 1.0], chromeMat); // Chrome Wok
-        roadMesh.addCylinder(stX + 0.45, y + 0.24, stZ + 0.15, 0.16, 0.16, 0.44, 10, 'y', [0.16, 0.68, 0.26], { aoTop: 0.9, aoBot: 0.25, rough: 0.45 }); // Tabung Gas 3kg Hijau!
-
-        // Hanging Warm Lamp Shade & Glowing Tungsten Bulb
-        roadMesh.addCylinder(px, y + 2.26, pz, 0.015, 0.015, 0.48, 6, 'y', [0.1, 0.1, 0.1]);
-        roadMesh.addCylinder(px, y + 2.04, pz, 0.06, 0.22, 0.12, 10, 'y', [0.85, 0.20, 0.12], { aoTop: 0.9, aoBot: 0.4 });
-        roadMesh.addCylinder(px, y + 1.96, pz, 0.06, 0.05, 0.12, 8, 'y', [1.0, 0.86, 0.48], { matType: 5, emissive: 3.6 });
-      } else {
-        // === REALISTIC GEROBAK BAKSO / MIE AYAM PKL ===
-        const gw = rotAxis === 'z' ? 0.96 : 1.85;
-        const gd = rotAxis === 'z' ? 1.85 : 0.96;
-
-        // Detailed Spoked Cart Wheels (Chrome hub + dark rubber tread) + Front Swivel Caster!
-        [-gw * 0.50, gw * 0.50].forEach(wx => {
-          roadMesh.addCylinder(px + wx, y + 0.26, pz, 0.26, 0.26, 0.06, 16, 'x', [0.08, 0.09, 0.10], { rough: 0.88, aoBot: 0.25 });
-          roadMesh.addCylinder(px + wx, y + 0.26, pz, 0.18, 0.18, 0.07, 12, 'x', [0.92, 0.94, 0.98], chromeMat);
-        });
-        roadMesh.addCylinder(px, y + 0.11, pz + (rotAxis === 'z' ? 0.72 : 0), 0.11, 0.11, 0.05, 10, 'x', [0.1, 0.1, 0.1]);
-
-        // Weathered Rusty Steel Undercarriage & Support Leg
-        roadMesh.addBox(px, y + 0.36, pz, gw * 0.84, 0.09, gd * 0.88, [0.46, 0.19, 0.08], rustMat);
-        // Varnished Teak Wood Lower Cabinet + Painted Accent Trim
-        woodMesh.addBox(px, y + 0.86, pz, gw, 0.88, gd, [0.82, 0.66, 0.46], woodMat);
-        roadMesh.addBox(px, y + 0.48, pz, gw + 0.02, 0.14, gd + 0.02, [0.06, 0.44, 0.78], { aoTop: 0.85, aoBot: 0.25, rough: 0.5 });
-        // Push Handles (Gagang Dorong)
-        const hPos = rotAxis === 'z' ? -gd * 0.58 : -gw * 0.58;
-        woodMesh.addCylinder(rotAxis === 'z' ? px - 0.32 : px + hPos, y + 1.04, rotAxis === 'z' ? pz + hPos : pz - 0.32, 0.025, 0.025, 0.38, 6, rotAxis === 'z' ? 'z' : 'x', [0.75, 0.56, 0.34], woodMat);
-        woodMesh.addCylinder(rotAxis === 'z' ? px + 0.32 : px + hPos, y + 1.04, rotAxis === 'z' ? pz + hPos : pz + 0.32, 0.025, 0.025, 0.38, 6, rotAxis === 'z' ? 'z' : 'x', [0.75, 0.56, 0.34], woodMat);
-
-        // Glass Etalase Cabinet with Aluminum Frame & Hanging Noodle/Bakso Bowls Inside!
-        const etZ = rotAxis === 'z' ? pz + 0.34 : pz;
-        const etX = rotAxis === 'z' ? px : px + 0.34;
-        roadMesh.addBox(etX, y + 1.62, etZ, gw * 0.88, 0.62, gd * 0.46, [0.72, 0.86, 0.94], { matType: 4, rough: 0.06, aoTop: 1.0, aoBot: 0.5 });
-        // Aluminum frame corners on etalase
-        roadMesh.addBox(etX, y + 1.94, etZ, gw * 0.92, 0.05, gd * 0.50, [0.90, 0.92, 0.95], chromeMat);
-        // Hanging Yellow Mie Bundles + Bowl Stack inside Etalase!
-        roadMesh.addBox(etX - 0.14, y + 1.64, etZ, 0.16, 0.24, 0.16, [0.94, 0.78, 0.18], { rough: 0.7 });
-        roadMesh.addCylinder(etX + 0.18, y + 1.42, etZ, 0.11, 0.08, 0.18, 10, 'y', [0.95, 0.96, 0.98], { rough: 0.25 });
-
-        // GLEAMING CHROME BAKSO SOUP POT (Dandang) + Iconic Blue Kaleng Kerupuk!
-        const potX = rotAxis === 'z' ? px : px - 0.42;
-        const potZ = rotAxis === 'z' ? pz - 0.42 : pz;
-        roadMesh.addCylinder(potX, y + 1.50, potZ, 0.26, 0.25, 0.44, 14, 'y', [0.96, 0.98, 1.0], chromeMat);
-        roadMesh.addCylinder(potX, y + 1.74, potZ, 0.05, 0.05, 0.06, 8, 'y', [0.96, 0.98, 1.0], chromeMat);
-        // Kaleng Kerupuk Biru/Krom on cart roof!
-        roadMesh.addBox(etX, y + 2.12, etZ, 0.28, 0.34, 0.28, [0.08, 0.48, 0.88], { rough: 0.32, metal: 0.55 });
-        roadMesh.addCylinder(etX, y + 2.30, etZ, 0.08, 0.08, 0.04, 10, 'y', [0.95, 0.97, 1.0], chromeMat);
-
-        // Realistic 8-Panel Octagonal Sun-Lit Payung PKL!
-        roadMesh.addCylinder(px, y + 2.0, pz, 0.025, 0.028, 1.5, 8, 'y', [0.90, 0.92, 0.95], chromeMat);
-        roadMesh.addOctagonalUmbrella(px, y + 2.58, pz, 1.45, 0.52, tCol, 1.15);
-      }
-    }
-
-    // === REALISTIC INDONESIAN PERUMAHAN HOUSE (Batu Alam, Stucco, Genteng Overhang, Pagar Besi, AC & Motor!) ===
-    function addHouse(hx, hz, w, d, wallH, wallCol, facingZ) {
-      const y = CURB_Y;
-      const dir = facingZ ? 1 : -1;
-
-      // 1. Batu Alam Natural Stone Plinth Foundation (dark base ground seam!)
-      stoneMesh.addBox(hx, y + 0.32, hz, w + 0.24, 0.64, d + 0.24, [0.88, 0.86, 0.84], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
-      // 2. Textured Plaster Walls above plinth
-      wallMesh.addBox(hx, y + 0.64 + (wallH - 0.64) * 0.5, hz, w, wallH - 0.64, d, wallCol, { ...wallMat, aoTop: 0.96, aoBot: 0.35 });
-
-      // 3. Front Porch Terrace (Teras Rumah) + Batu Alam Porch Columns + Concrete Canopy!
-      const fz = hz + dir * (d * 0.5);
-      sidewalkMesh.addBox(hx, y + 0.14, fz + dir * 1.1, w * 0.68, 0.28, 2.2, [0.88, 0.84, 0.78], { ...paveMat, aoTop: 0.9, aoBot: 0.18 });
-      stoneMesh.addBox(hx - w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
-      stoneMesh.addBox(hx + w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
-      wallMesh.addBox(hx, y + 2.84, fz + dir * 1.15, w * 0.74, 0.18, 2.4, [0.92, 0.91, 0.89], { ...wallMat, aoTop: 0.95, aoBot: 0.22 });
-
-      // 4. Recessed Wooden Panel Door + Dark Door Frame + Transom Vent (Boven)
-      roadMesh.addBox(hx - w * 0.18, y + 1.32, fz + dir * 0.03, 1.08, 2.22, 0.08, [0.12, 0.10, 0.09], { aoTop: 0.5, aoBot: 0.12 });
-      woodMesh.addBox(hx - w * 0.18, y + 1.24, fz + dir * 0.05, 0.92, 2.02, 0.06, [0.78, 0.64, 0.52], woodMat);
-      roadMesh.addBox(hx - w * 0.26, y + 1.22, fz + dir * 0.09, 0.05, 0.14, 0.05, [0.95, 0.96, 0.98], chromeMat); // Door handle
-
-      // 5. Recessed Double Casement Windows + Topi Jendela Overhang + Exterior AC Unit!
-      const wx = hx + w * 0.20;
-      roadMesh.addBox(wx, y + 1.62, fz + dir * 0.03, 1.66, 1.26, 0.08, [0.18, 0.19, 0.22], { aoTop: 0.65, aoBot: 0.20 });
-      roadMesh.addBox(wx, y + 1.62, fz + dir * 0.06, 1.48, 1.10, 0.05, [0.18, 0.28, 0.36], { matType: 4, rough: 0.06 });
-      roadMesh.addBox(wx, y + 1.62, fz + dir * 0.08, 0.06, 1.14, 0.06, [0.85, 0.84, 0.82]); // Window center mullion
-      wallMesh.addBox(wx, y + 2.34, fz + dir * 0.26, 1.84, 0.12, 0.52, [0.90, 0.89, 0.86], { ...wallMat, aoTop: 0.95, aoBot: 0.2 }); // Topi Jendela
-      // Exterior AC Outdoor Unit mounted under eave!
-      roadMesh.addBox(hx + w * 0.38, y + 2.48, fz + dir * 0.22, 0.68, 0.48, 0.28, [0.86, 0.87, 0.88], { aoTop: 0.9, aoBot: 0.35, rough: 0.45 });
-      roadMesh.addCylinder(hx + w * 0.38 - 0.1, y + 2.48, fz + dir * 0.36, 0.17, 0.17, 0.04, 12, 'z', [0.12, 0.13, 0.15]);
-
-      // 6. Terracotta Clay Genteng Pitched Roof with Overhanging Eaves, Lisplang Fascia, Nok Ridge Cap & Toren Air!
-      const roofPeak = 2.1 + w * 0.08;
-      gentengMesh.addPitchedRoof(hx, y + wallH, hz, w + 1.5, d + 1.5, roofPeak, [0.88, 0.72, 0.62], {
-        ...gentengMat, gableColor: wallCol
-      });
-      // Ridge Cap (Nok Genteng) along roof peak
-      gentengMesh.addBox(hx, y + wallH + roofPeak + 0.04, hz, 0.32, 0.22, d + 1.55, [0.78, 0.34, 0.18], gentengMat);
-      // Iconic Indonesian Orange Water Tank (Toren Air) at rear roof corner!
-      roadMesh.addCylinder(hx - w * 0.34, y + wallH + 0.85, hz - dir * d * 0.32, 0.48, 0.50, 1.15, 12, 'y', [0.92, 0.46, 0.06], { aoTop: 0.95, aoBot: 0.35, rough: 0.38 });
-
-      // 7. Corrugated Rusty Zinc Carport + Steel Posts + Parked Scooter!
-      const cpX = hx - w * 0.14;
-      const cpZ = fz + dir * 2.6;
-      roadMesh.addBox(cpX, y + 2.55, cpZ, w * 0.52, 0.07, 3.0, [0.56, 0.32, 0.22], { matType: 2, texId: 5, uvScale: 8.0, aoTop: 0.85, aoBot: 0.30 });
-      roadMesh.addCylinder(cpX - w * 0.23, y + 1.28, cpZ + dir * 1.35, 0.045, 0.045, 2.54, 6, 'y', [0.46, 0.20, 0.09], rustMat);
-      roadMesh.addCylinder(cpX + w * 0.23, y + 1.28, cpZ + dir * 1.35, 0.045, 0.045, 2.54, 6, 'y', [0.46, 0.20, 0.09], rustMat);
-      // Parked Scooter under carport
-      roadMesh.addBox(cpX, y + 0.46, cpZ, 0.32, 0.38, 1.15, [0.14, 0.16, 0.20], { rough: 0.45 });
-      roadMesh.addCylinder(cpX, y + 0.22, cpZ + 0.45, 0.22, 0.22, 0.09, 10, 'x', [0.09, 0.09, 0.10]);
-      roadMesh.addCylinder(cpX, y + 0.22, cpZ - 0.45, 0.22, 0.22, 0.09, 10, 'x', [0.09, 0.09, 0.10]);
-
-      // 8. Detailed Front Yard Fence (Pagar Batu Alam + Vertical Wrought Iron Bars + Gate Pillars + Warm Porch Lamps!)
-      const pagZ = fz + dir * 4.2;
-      stoneMesh.addBox(hx, y + 0.28, pagZ, w + 0.8, 0.56, 0.22, [0.82, 0.80, 0.78], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
-      // Stone Gate Pillars
-      [-w * 0.5, -w * 0.08, w * 0.5].forEach(pxOff => {
-        stoneMesh.addBox(hx + pxOff, y + 0.82, pagZ, 0.44, 1.64, 0.44, [0.85, 0.83, 0.80], { ...stoneMat, aoTop: 0.95, aoBot: 0.14 });
-        roadMesh.addBox(hx + pxOff, y + 1.72, pagZ, 0.24, 0.20, 0.24, [1.0, 0.86, 0.55], { matType: 5, emissive: 1.6 }); // Gate Pillar Lamp!
-      });
-      // Individual Vertical Iron Fence Bars (Jeruji Pagar Besi)
-      for (let bxOff = -w * 0.45; bxOff <= w * 0.45; bxOff += 0.42) {
-        if (Math.abs(bxOff + w * 0.08) < 0.35) continue;
-        roadMesh.addBox(hx + bxOff, y + 0.98, pagZ, 0.04, 0.88, 0.04, [0.10, 0.11, 0.13], { metal: 0.75, rough: 0.38 });
-      }
-      roadMesh.addBox(hx, y + 1.38, pagZ, w + 0.4, 0.05, 0.07, [0.10, 0.11, 0.13], { metal: 0.75, rough: 0.38 });
-
-      colliders.push({ x0: hx - w * 0.54, z0: hz - d * 0.54, x1: hx + w * 0.54, z1: hz + d * 0.54 });
-    }
-
-    // === REALISTIC JAKARTA SKYSCRAPERS & RUKO SHOPHOUSES ===
-    function addBuilding(bx, bz, w, d, h, style, rngFn) {
-      const y = CURB_Y;
-      if (style === 'skyscraper') {
-        const glassTints = [[0.65, 0.78, 0.88], [0.58, 0.72, 0.82], [0.76, 0.78, 0.80], [0.68, 0.76, 0.74]];
-        const col = glassTints[Math.floor(rngFn() * glassTints.length)];
-        const finCol = [0.72, 0.73, 0.75];
-
-        // 1. Podium Lobby Base with Stone Columns, Dark Glass Arcade & Entrance Canopy!
-        stoneMesh.addBox(bx, y + 2.6, bz, w + 2.2, 5.2, d + 2.2, [0.76, 0.75, 0.73], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
-        // Recessed dark ground lobby glass band
-        roadMesh.addBox(bx, y + 2.1, bz, w + 2.35, 3.4, d + 2.35, [0.10, 0.16, 0.22], { matType: 4, rough: 0.06, aoTop: 0.4, aoBot: 0.12 });
-        // Protruding Stone Podium Piers around perimeter
-        [-w * 0.48, 0, w * 0.48].forEach(px => {
-          stoneMesh.addBox(bx + px, y + 2.6, bz + d * 0.5 + 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
-          stoneMesh.addBox(bx + px, y + 2.6, bz - d * 0.5 - 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
-        });
-        // Chrome & Glass Entrance Marquee Canopy
-        roadMesh.addBox(bx, y + 4.3, bz + d * 0.5 + 2.4, w * 0.45, 0.18, 2.4, [0.88, 0.91, 0.95], chromeMat);
-
-        // 2. Stepped Lower Tower + Setback Upper Tower (Photorealistic Glass Curtain Wall!)
-        const h1 = h * 0.62, h2 = h * 0.38;
-        skyscraperMesh.addBox(bx, y + 5.2 + h1 * 0.5, bz, w, h1, d, col, { ...skyMat, aoTop: 1.0, aoBot: 0.22 });
-        skyscraperMesh.addBox(bx, y + 5.2 + h1 + h2 * 0.5, bz, w * 0.84, h2, d * 0.84, col, { ...skyMat, aoTop: 1.0, aoBot: 0.30 });
-
-        // 3. Protruding Vertical Concrete Architectural Pilasters / Fins on Corners & Faces
-        [[-w * 0.5, -d * 0.5], [w * 0.5, -d * 0.5], [-w * 0.5, d * 0.5], [w * 0.5, d * 0.5]].forEach(([fx, fz]) => {
-          wallMesh.addBox(bx + fx, y + 5.2 + h1 * 0.5, bz + fz, 1.45, h1 + 0.6, 1.45, finCol, wallMat);
-        });
-        // Mid-tower setback ledge
-        wallMesh.addBox(bx, y + 5.2 + h1, bz, w + 0.9, 0.85, d + 0.9, finCol, wallMat);
-
-        // 4. Rooftop Parapet, Mechanical Penthouse (HVAC Chiller Units) & Chrome Comm Spire!
-        const topY = y + 5.2 + h;
-        wallMesh.addBox(bx, topY + 0.6, bz, w * 0.86, 1.2, d * 0.86, [0.58, 0.60, 0.64], wallMat);
-        wallMesh.addBox(bx - w * 0.14, topY + 2.2, bz + d * 0.12, w * 0.32, 2.2, d * 0.28, [0.46, 0.48, 0.52], wallMat); // Chiller room
-        roadMesh.addCylinder(bx + w * 0.16, topY + 1.8, bz - d * 0.12, 0.95, 0.95, 1.2, 10, 'y', [0.76, 0.78, 0.80], chromeMat); // Cooling fan unit
-        roadMesh.addCylinder(bx, topY + 4.8, bz, 0.10, 0.22, 6.2, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
-        roadMesh.addBox(bx, topY + 8.0, bz, 0.35, 0.35, 0.35, [1.0, 0.12, 0.08], { matType: 5, emissive: 3.4 });
-      } else {
-        // === REALISTIC INDONESIAN RUKO (3-Unit Shophouse Block with Rolling Doors, Dak Kanopi, AC & Toren!) ===
-        const rukoCols = [[0.88, 0.84, 0.76], [0.80, 0.86, 0.88], [0.88, 0.80, 0.72], [0.82, 0.86, 0.80]];
-        const col = rukoCols[Math.floor(rngFn() * rukoCols.length)];
-        wallMesh.addBox(bx, y + h * 0.5, bz, w, h, d, col, { ...wallMat, aoTop: 0.96, aoBot: 0.16 });
-        // Vertical Ruko unit divider pilasters
-        for (let ux = -w * 0.5; ux <= w * 0.5 + 0.1; ux += w / 3) {
-          wallMesh.addBox(bx + ux, y + h * 0.5, bz + d * 0.5 + 0.1, 0.45, h, 0.35, [0.76, 0.75, 0.72], wallMat);
-        }
-        // Ground-floor Corrugated Rolling Doors (Pintu Harmonika / Rolling Door) + Concrete Kanopi!
-        for (let u = -1; u <= 1; u++) {
-          const rx = bx + u * (w * 0.32);
-          roadMesh.addBox(rx, y + 1.55, bz + d * 0.5 + 0.06, w * 0.26, 2.95, 0.08, [0.48, 0.51, 0.55], { texId: 5, uvScale: 10.0, rough: 0.48, metal: 0.65, aoBot: 0.14 });
-          // Upper floor recessed glass windows + AC unit
-          roadMesh.addBox(rx, y + 5.2, bz + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
-          roadMesh.addBox(rx, y + 7.6, bz + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
-          roadMesh.addBox(rx + w * 0.11, y + 4.1, bz + d * 0.5 + 0.24, 0.62, 0.44, 0.26, [0.86, 0.87, 0.88], { rough: 0.45 });
-        }
-        // Protruding Concrete Kanopi + Sunlit Translucent Shop Awning Tarp
-        wallMesh.addBox(bx, y + 3.25, bz + d * 0.5 + 0.9, w * 0.98, 0.22, 1.8, [0.74, 0.73, 0.70], wallMat);
-        const awCols = [[0.05, 0.44, 0.84], [0.86, 0.20, 0.16], [0.08, 0.56, 0.30]];
-        roadMesh.addTarpSheet(bx, y + 3.05, bz + d * 0.5 + 1.15, w * 0.94, 1.75, 0.05, 3, 2, awCols[Math.floor(rngFn() * awCols.length)], 0.35, 0, -0.24);
-        // Rooftop parapet & Orange/Blue Water Tanks (Toren Air)
-        wallMesh.addBox(bx, y + h + 0.35, bz, w + 0.3, 0.7, d + 0.3, [0.56, 0.57, 0.60], wallMat);
-        roadMesh.addCylinder(bx - w * 0.28, y + h + 1.2, bz, 0.52, 0.54, 1.25, 12, 'y', [0.04, 0.48, 0.85], { rough: 0.35 });
-        roadMesh.addCylinder(bx + w * 0.28, y + h + 1.2, bz, 0.52, 0.54, 1.25, 12, 'y', [0.92, 0.44, 0.06], { rough: 0.35 });
-      }
-      colliders.push({ x0: bx - w * 0.53, z0: bz - d * 0.53, x1: bx + w * 0.53, z1: bz + d * 0.53 });
-    }
-
-    // 2. Populate All 16 Jakarta City Blocks!
-    for (let ix = 0; ix < blockCenters.length; ix++) {
-      for (let iz = 0; iz < blockCenters.length; iz++) {
-        const bx = blockCenters[ix];
-        const bz = blockCenters[iz];
-
-        // Landmark: TUGU MONAS JAKARTA at (110, -110)
-        if (bx === 110 && bz === -110) {
-          roadMesh.addBox(bx, 0.18, bz, 188, 0.08, 188, [0.16, 0.38, 0.15], { aoTop: 0.92, aoBot: 0.6, rough: 0.94 });
-          stoneMesh.addBox(bx, 0.8, bz, 44, 1.4, 44, [0.88, 0.86, 0.82], { ...stoneMat, aoTop: 1.0, aoBot: 0.2 });
-          wallMesh.addBox(bx, 4.5, bz, 28, 6.2, 28, [0.92, 0.90, 0.86], { ...wallMat, aoTop: 1.0, aoBot: 0.25 });
-          wallMesh.addCylinder(bx, 34.0, bz, 3.4, 6.2, 54.0, 4, 'y', [0.94, 0.93, 0.90], { ...wallMat, aoTop: 1.0, aoBot: 0.35 });
-          wallMesh.addBox(bx, 61.5, bz, 8.8, 1.8, 8.8, [0.92, 0.91, 0.88], wallMat);
-          roadMesh.addCylinder(bx, 65.5, bz, 0.4, 2.2, 6.8, 12, 'y', [1.0, 0.78, 0.15], chromeMat);
-          roadMesh.addBox(bx, 67.8, bz, 1.6, 2.2, 1.6, [1.0, 0.82, 0.22], { matType: 5, emissive: 2.2 });
-          colliders.push({ x0: bx - 24, z0: bz - 24, x1: bx + 24, z1: bz + 24 });
-          for (let a = 0; a < 16; a++) {
-            const ang = (a / 16) * Math.PI * 2;
-            addTree(bx + Math.cos(ang) * 68, bz + Math.sin(ang) * 68, 1.30, a % 2 === 0);
-          }
-          continue;
-        }
-
-        const isCBD = Math.abs(bx) <= 120 && Math.abs(bz) <= 120;
-        const isPerumahan = (ix + iz) % 2 === 1 && !isCBD;
-
-        if (isCBD) {
-          [[-54, -54], [54, -54], [-54, 54], [54, 54]].forEach(([ox, oz]) => {
-            addBuilding(bx + ox, bz + oz, 26 + rng() * 12, 26 + rng() * 12, 36 + rng() * 42, 'skyscraper', rng);
-          });
-          addBuilding(bx, bz - 74, 30, 16, 10.2, 'ruko', rng);
-          addHouse(bx, bz + 72, 15, 12, 4.6, [0.90, 0.86, 0.78], true);
-          addHouse(bx - 72, bz, 14, 14, 4.5, [0.85, 0.89, 0.84], false);
-          addTree(bx - 16, bz, 1.15, false);
-          addTree(bx + 16, bz, 1.15, true);
-        } else if (isPerumahan) {
-          const houseCols = [
-            [0.92, 0.88, 0.78], [0.84, 0.90, 0.85], [0.91, 0.82, 0.74], [0.86, 0.88, 0.92], [0.93, 0.91, 0.84]
-          ];
-          for (let rx = -66; rx <= 66; rx += 33) {
-            for (let rz = -62; rz <= 62; rz += 40) {
-              if (Math.abs(rx) < 12 && Math.abs(rz) < 12) continue;
-              const col = houseCols[Math.floor(rng() * houseCols.length)];
-              addHouse(bx + rx, bz + rz, 14 + rng() * 3.5, 11.5 + rng() * 3, 4.3 + rng() * 1.1, col, rz > 0);
-              if (rng() > 0.35) addTree(bx + rx + 11.5, bz + rz + 8, 0.85 + rng() * 0.35, rng() > 0.65);
-            }
-          }
-          // Pos Ronda / Gardu Warga with stone plinth & backlit blue tarp roof
-          stoneMesh.addBox(bx, 1.1, bz, 4.0, 2.0, 3.6, [0.82, 0.84, 0.80], stoneMat);
-          roadMesh.addTarpSheet(bx, 2.5, bz, 5.0, 4.4, 0.14, 4, 4, [0.05, 0.48, 0.92], 1.1);
-        } else {
-          addBuilding(bx - 52, bz - 52, 26, 26, 26 + rng() * 20, 'skyscraper', rng);
-          addBuilding(bx + 52, bz + 52, 24, 24, 22 + rng() * 18, 'skyscraper', rng);
-          addBuilding(bx + 48, bz - 56, 28, 16, 10.0, 'ruko', rng);
-          addBuilding(bx - 48, bz + 56, 28, 16, 10.0, 'ruko', rng);
-          addHouse(bx, bz - 56, 15, 12, 4.5, [0.91, 0.87, 0.78], false);
-          addHouse(bx, bz + 56, 15, 12, 4.5, [0.84, 0.89, 0.85], true);
-          addHouse(bx - 56, bz, 14, 14, 4.4, [0.92, 0.84, 0.77], true);
-          addHouse(bx + 56, bz, 14, 14, 4.4, [0.88, 0.89, 0.92], false);
-          addTree(bx, bz, 1.2, false);
-        }
-
-        // === PEDAGANG KAKI LIMA (PKL) ALONG ALL 4 SIDEWALKS ===
-        const eN = bz - blockSize * 0.5 - 1.95;
-        const eS = bz + blockSize * 0.5 + 1.95;
-        const eW = bx - blockSize * 0.5 - 1.95;
-        const eE = bx + blockSize * 0.5 + 1.95;
-
-        for (let off = -78; off <= 78; off += 26) {
-          if (rng() > 0.16) addPKLStall(bx + off, eN, 'x', rng() > 0.45 ? 'warung' : 'gerobak', rng);
-          if (rng() > 0.16) addPKLStall(bx + off, eS, 'x', rng() > 0.45 ? 'warung' : 'gerobak', rng);
-          if (rng() > 0.16) addPKLStall(eW, bz + off, 'z', rng() > 0.45 ? 'warung' : 'gerobak', rng);
-          if (rng() > 0.16) addPKLStall(eE, bz + off, 'z', rng() > 0.45 ? 'warung' : 'gerobak', rng);
-        }
-
-        // Roadside Organic Trees, Streetlights & Utility Poles
-        for (let off = -80; off <= 80; off += 40) {
-          addTree(bx + off + 12, eN - 0.5, 0.92, off % 80 === 0);
-          addTree(bx + off - 12, eS + 0.5, 0.92, off % 80 !== 0);
-          roadMesh.addCylinder(bx + off, 3.3, eN + 0.6, 0.08, 0.12, 6.4, 6, 'y', [0.32, 0.35, 0.38], { aoTop: 0.9, aoBot: 0.25, metal: 0.65, rough: 0.4 });
-          roadMesh.addBox(bx + off, 6.5, eN - 0.6, 0.35, 0.14, 1.5, [0.9, 0.92, 0.95], chromeMat);
-          roadMesh.addBox(bx + off, 6.40, eN - 1.1, 0.32, 0.06, 0.5, [1.0, 0.92, 0.72], { matType: 5, emissive: 2.6 });
-        }
       }
     }
 
@@ -547,55 +138,494 @@ window.CITY = (() => {
       if (b.axis === 'z') {
         for (let k = -6.4; k <= 6.4; k += 1.6) {
           const col = (Math.round(k / 1.6) % 2 === 0) ? [0.92, 0.72, 0.05] : [0.10, 0.11, 0.13];
-          roadMesh.addBox(b.x + k, 0.04, b.z, 1.55, 0.08, 1.1, col, { aoTop: 0.95, aoBot: 0.22, rough: 0.7 });
+          roadBaseMesh.addBox(b.x + k, 0.04, b.z, 1.55, 0.08, 1.1, col, { aoTop: 0.95, aoBot: 0.22, rough: 0.7 });
         }
       } else {
         for (let k = -6.4; k <= 6.4; k += 1.6) {
           const col = (Math.round(k / 1.6) % 2 === 0) ? [0.92, 0.72, 0.05] : [0.10, 0.11, 0.13];
-          roadMesh.addBox(b.x, 0.04, b.z + k, 1.1, 0.08, 1.55, col, { aoTop: 0.95, aoBot: 0.22, rough: 0.7 });
+          roadBaseMesh.addBox(b.x, 0.04, b.z + k, 1.1, 0.08, 1.55, col, { aoTop: 0.95, aoBot: 0.22, rough: 0.7 });
         }
       }
     });
 
-    // Perimeter Skyline Towers
-    for (let s = -460; s <= 460; s += 55) {
-      addBuilding(s, -515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
-      addBuilding(s, 515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
-      addBuilding(-515, s, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
-      addBuilding(515, s, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
+    // === 2. SPATIALLY CHUNKED CITY BLOCKS (4x4 = 16 Chunks with Distance Culling!) ===
+    const blockCenters = [-330, -110, 110, 330];
+    const blockSize = 220 - SIDEWALK_OUT * 2; // 196.4m
+    const chunks = [];
+
+    for (let ix = 0; ix < blockCenters.length; ix++) {
+      for (let iz = 0; iz < blockCenters.length; iz++) {
+        const bx = blockCenters[ix];
+        const bz = blockCenters[iz];
+
+        const roadMesh       = new MeshBuilder();
+        const sidewalkMesh   = new MeshBuilder();
+        const skyscraperMesh = new MeshBuilder();
+        const wallMesh       = new MeshBuilder();
+        const stoneMesh      = new MeshBuilder();
+        const gentengMesh    = new MeshBuilder();
+        const woodMesh       = new MeshBuilder();
+        const foliageMesh    = new MeshBuilder();
+        const bannerMesh     = new MeshBuilder();
+
+        // Conblock Sidewalk Slab + Courtyard Soil Base + Kanstin Curbs + Drainage
+        sidewalkMesh.addBox(bx, 0.08, bz, blockSize + 7.6, 0.16, blockSize + 7.6, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.96, aoBot: 0.22 });
+        roadMesh.addBox(bx, 0.164, bz, blockSize, 0.02, blockSize, [0.18, 0.26, 0.14], { aoTop: 0.85, aoBot: 0.45, rough: 0.95 });
+
+        const edge = (blockSize + 7.6) * 0.5;
+        // Record Pedestrian Walk Loop right down the center of the 3.8m sidewalk!
+        sidewalkLoops.push({
+          x0: bx - edge + 1.5, x1: bx + edge - 1.5,
+          z0: bz - edge + 1.5, z1: bz + edge - 1.5
+        });
+
+        for (let k = -edge + 6; k <= edge - 6; k += 8) {
+          const isYel = Math.abs(Math.round(k / 8)) % 2 === 0;
+          const cCol = isYel ? [0.82, 0.62, 0.06] : [0.10, 0.11, 0.13];
+          roadMesh.addBox(bx + k, 0.09, bz + edge, 3.6, 0.18, 0.22, cCol, { aoTop: 0.9, aoBot: 0.14 });
+          roadMesh.addBox(bx + k, 0.09, bz - edge, 3.6, 0.18, 0.22, cCol, { aoTop: 0.9, aoBot: 0.14 });
+          roadMesh.addBox(bx + edge, 0.09, bz + k, 0.22, 0.18, 3.6, cCol, { aoTop: 0.9, aoBot: 0.14 });
+          roadMesh.addBox(bx - edge, 0.09, bz + k, 0.22, 0.18, 3.6, cCol, { aoTop: 0.9, aoBot: 0.14 });
+        }
+
+        // Attach perimeter skyline/sidewalk strip onto outer edge chunks!
+        if (iz === 0) sidewalkMesh.addBox(bx, 0.08, -520, 220, 0.16, 136, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.95, aoBot: 0.25 });
+        if (iz === 3) sidewalkMesh.addBox(bx, 0.08,  520, 220, 0.16, 136, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.95, aoBot: 0.25 });
+        if (ix === 0) sidewalkMesh.addBox(-520, 0.08, bz, 136, 0.16, 220, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.95, aoBot: 0.25 });
+        if (ix === 3) sidewalkMesh.addBox( 520, 0.08, bz, 136, 0.16, 220, [0.85, 0.84, 0.82], { ...paveMat, aoTop: 0.95, aoBot: 0.25 });
+
+        function addTree(tx, tz, scale = 1.0, isPalm = false) {
+          const baseY = CURB_Y;
+          stoneMesh.addBox(tx, baseY + 0.08, tz, 1.35 * scale, 0.16, 1.35 * scale, [0.62, 0.60, 0.56], { ...stoneMat, aoTop: 0.85, aoBot: 0.2 });
+          circleObs.push({ x: tx, z: tz, r: 0.55 * scale });
+
+          if (isPalm) {
+            for (let seg = 0; seg < 4; seg++) {
+              const sy = baseY + (seg + 0.5) * 1.55 * scale;
+              const ox = seg * 0.08 * scale;
+              roadMesh.addCylinder(tx + ox, sy, tz, (0.20 - seg * 0.025) * scale, (0.23 - seg * 0.025) * scale, 1.62 * scale, 7, 'y', [0.38, 0.32, 0.26], { aoTop: 0.85, aoBot: 0.35, rough: 0.94 });
+            }
+            const topX = tx + 0.28 * scale, topY = baseY + 6.1 * scale;
+            for (let a = 0; a < 8; a++) {
+              const ang = (a / 8) * Math.PI * 2 + 0.2;
+              const dx = Math.cos(ang), dz = Math.sin(ang);
+              foliageMesh.addOrganicCrown(topX + dx * 1.35 * scale, topY + 0.2 * scale, tz + dz * 1.35 * scale, 1.15 * scale, 0.28 * scale, 0.55 * scale, [0.48, 0.72, 0.38], leafMat);
+              foliageMesh.addOrganicCrown(topX + dx * 2.35 * scale, topY - 0.35 * scale, tz + dz * 2.35 * scale, 0.85 * scale, 0.22 * scale, 0.42 * scale, [0.42, 0.66, 0.32], leafMat);
+            }
+          } else {
+            woodMesh.addCylinder(tx, baseY + 1.45 * scale, tz, 0.21 * scale, 0.34 * scale, 2.9 * scale, 7, 'y', [0.42, 0.32, 0.24], { ...woodMat, aoTop: 0.85, aoBot: 0.2 });
+            woodMesh.addCylinder(tx - 0.42 * scale, baseY + 2.9 * scale, tz + 0.2 * scale, 0.12 * scale, 0.18 * scale, 1.5 * scale, 6, 'y', [0.42, 0.32, 0.24], woodMat);
+            woodMesh.addCylinder(tx + 0.42 * scale, baseY + 3.0 * scale, tz - 0.2 * scale, 0.12 * scale, 0.18 * scale, 1.6 * scale, 6, 'y', [0.42, 0.32, 0.24], woodMat);
+            foliageMesh.addOrganicCrown(tx, baseY + 4.35 * scale, tz, 2.15 * scale, 1.55 * scale, 2.05 * scale, [0.58, 0.78, 0.46], leafMat);
+            foliageMesh.addOrganicCrown(tx - 1.15 * scale, baseY + 3.75 * scale, tz + 0.65 * scale, 1.45 * scale, 1.15 * scale, 1.40 * scale, [0.48, 0.70, 0.38], leafMat);
+            foliageMesh.addOrganicCrown(tx + 1.10 * scale, baseY + 3.95 * scale, tz - 0.55 * scale, 1.40 * scale, 1.20 * scale, 1.45 * scale, [0.64, 0.84, 0.50], leafMat);
+          }
+        }
+
+        function addPKLStall(px, pz, rotAxis, kind, rngFn) {
+          const y = CURB_Y;
+          const tarpColors = [
+            [0.05, 0.44, 0.88], [0.92, 0.40, 0.06], [0.08, 0.58, 0.32], [0.88, 0.66, 0.08]
+          ];
+          const tCol = tarpColors[Math.floor(rngFn() * tarpColors.length)];
+          pklSpots.push({
+            x: px, z: pz,
+            dirX: rotAxis === 'z' ? (px > bx ? 1 : -1) : 0,
+            dirZ: rotAxis === 'x' ? (pz > bz ? 1 : -1) : 0,
+            kind
+          });
+
+          if (kind === 'warung') {
+            const w = rotAxis === 'z' ? 2.6 : 4.6;
+            const d = rotAxis === 'z' ? 4.6 : 2.6;
+            const hx = w * 0.46, hz = d * 0.46;
+            [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]].forEach(([ox, oz]) => {
+              roadMesh.addCylinder(px + ox, y + 0.28, pz + oz, 0.04, 0.055, 0.56, 6, 'y', [0.46, 0.20, 0.08], rustMat);
+              roadMesh.addCylinder(px + ox, y + 1.48, pz + oz, 0.032, 0.034, 1.92, 6, 'y', [0.78, 0.80, 0.84], { aoTop: 0.9, aoBot: 0.3, rough: 0.42, metal: 0.65 });
+            });
+            roadMesh.addBox(px, y + 2.46, pz, rotAxis === 'z' ? 0.06 : w, 0.06, rotAxis === 'z' ? d : 0.06, [0.48, 0.22, 0.10], rustMat);
+            roadMesh.addTarpSheet(px, y + 2.52, pz, w + 0.45, d + 0.45, 0.20, 4, 5, tCol, 1.35);
+
+            const by0 = y + 0.90, by1 = y + 1.88;
+            if (rotAxis === 'z') {
+              const spX = px + (px > bx ? -1.22 : 1.22);
+              const z0 = pz - d * 0.45, z1 = pz + d * 0.45;
+              bannerMesh.addQuad([spX,by0,z1],[spX,by0,z0],[spX,by1,z0],[spX,by1,z1],[1,0,0],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
+              bannerMesh.addQuad([spX-0.02,by0,z0],[spX-0.02,by0,z1],[spX-0.02,by1,z1],[spX-0.02,by1,z0],[-1,0,0],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
+            } else {
+              const spZ = pz + (pz > bz ? -1.22 : 1.22);
+              const x0 = px - w * 0.45, x1 = px + w * 0.45;
+              bannerMesh.addQuad([x0,by0,spZ],[x1,by0,spZ],[x1,by1,spZ],[x0,by1,spZ],[0,0,1],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
+              bannerMesh.addQuad([x1,by0,spZ-0.02],[x0,by0,spZ-0.02],[x0,by1,spZ-0.02],[x1,by1,spZ-0.02],[0,0,-1],[[0,1],[1,1],[1,0],[0,0]],[1,1,1],[0.45,0.45,0.95,0.95]);
+            }
+
+            const tw = rotAxis === 'z' ? 0.78 : 2.15;
+            const td = rotAxis === 'z' ? 2.15 : 0.78;
+            woodMesh.addBox(px, y + 0.74, pz, tw, 0.05, td, [0.85, 0.74, 0.58], woodMat);
+            roadMesh.addBox(px, y + 0.77, pz, tw * 0.72, 0.015, td * 0.82, [0.82, 0.16, 0.14], { rough: 0.45 });
+            [[-tw*0.42, -td*0.42], [tw*0.42, -td*0.42], [-tw*0.42, td*0.42], [tw*0.42, td*0.42]].forEach(([lx, lz]) => {
+              woodMesh.addBox(px + lx, y + 0.36, pz + lz, 0.06, 0.72, 0.06, [0.55, 0.42, 0.28], woodMat);
+            });
+            roadMesh.addCylinder(px + 0.1, y + 0.86, pz - 0.15, 0.04, 0.045, 0.18, 6, 'y', [0.18, 0.08, 0.04], { rough: 0.2 });
+            roadMesh.addCylinder(px - 0.08, y + 0.84, pz + 0.1, 0.045, 0.045, 0.12, 6, 'y', [0.82, 0.14, 0.08], { rough: 0.25 });
+
+            const bxOff = rotAxis === 'z' ? -0.78 : 0;
+            const bzOff = rotAxis === 'z' ? 0 : -0.78;
+            woodMesh.addBox(px + bxOff, y + 0.44, pz + bzOff, rotAxis === 'z' ? 0.32 : 1.95, 0.05, rotAxis === 'z' ? 1.95 : 0.32, [0.78, 0.62, 0.44], woodMat);
+            const stoolCols = [[0.86, 0.16, 0.14], [0.12, 0.44, 0.84]];
+            for (let s = 0; s < 3; s++) {
+              const off = (s - 1) * 0.85;
+              const sx = rotAxis === 'z' ? px + 0.74 : px + off;
+              const sz = rotAxis === 'z' ? pz + off : pz + 0.74;
+              roadMesh.addCylinder(sx, y + 0.23, sz, 0.14, 0.17, 0.46, 8, 'y', stoolCols[s % 2], { aoTop: 0.92, aoBot: 0.22, rough: 0.38 });
+            }
+            const stX = rotAxis === 'z' ? px : px + w * 0.34;
+            const stZ = rotAxis === 'z' ? pz + d * 0.34 : pz;
+            woodMesh.addBox(stX, y + 0.45, stZ, 0.68, 0.86, 0.62, [0.72, 0.56, 0.38], woodMat);
+            roadMesh.addCylinder(stX, y + 0.94, stZ, 0.24, 0.18, 0.14, 10, 'y', [0.95, 0.97, 1.0], chromeMat);
+            roadMesh.addCylinder(stX + 0.45, y + 0.24, stZ + 0.15, 0.16, 0.16, 0.44, 8, 'y', [0.16, 0.68, 0.26], { aoTop: 0.9, aoBot: 0.25, rough: 0.45 });
+            roadMesh.addCylinder(px, y + 2.04, pz, 0.06, 0.22, 0.12, 8, 'y', [0.85, 0.20, 0.12], { aoTop: 0.9, aoBot: 0.4 });
+            roadMesh.addCylinder(px, y + 1.96, pz, 0.06, 0.05, 0.12, 6, 'y', [1.0, 0.86, 0.48], { matType: 5, emissive: 3.6 });
+            colliders.push({ x0: px - w * 0.45, z0: pz - d * 0.45, x1: px + w * 0.45, z1: pz + d * 0.45 });
+          } else {
+            const gw = rotAxis === 'z' ? 0.96 : 1.85;
+            const gd = rotAxis === 'z' ? 1.85 : 0.96;
+            [-gw * 0.50, gw * 0.50].forEach(wx => {
+              roadMesh.addCylinder(px + wx, y + 0.26, pz, 0.26, 0.26, 0.06, 12, 'x', [0.08, 0.09, 0.10], { rough: 0.88, aoBot: 0.25 });
+              roadMesh.addCylinder(px + wx, y + 0.26, pz, 0.18, 0.18, 0.07, 10, 'x', [0.92, 0.94, 0.98], chromeMat);
+            });
+            roadMesh.addBox(px, y + 0.36, pz, gw * 0.84, 0.09, gd * 0.88, [0.46, 0.19, 0.08], rustMat);
+            woodMesh.addBox(px, y + 0.86, pz, gw, 0.88, gd, [0.82, 0.66, 0.46], woodMat);
+            roadMesh.addBox(px, y + 0.48, pz, gw + 0.02, 0.14, gd + 0.02, [0.06, 0.44, 0.78], { aoTop: 0.85, aoBot: 0.25, rough: 0.5 });
+            const etZ = rotAxis === 'z' ? pz + 0.34 : pz;
+            const etX = rotAxis === 'z' ? px : px + 0.34;
+            roadMesh.addBox(etX, y + 1.62, etZ, gw * 0.88, 0.62, gd * 0.46, [0.72, 0.86, 0.94], { matType: 4, rough: 0.06, aoTop: 1.0, aoBot: 0.5 });
+            roadMesh.addBox(etX, y + 1.94, etZ, gw * 0.92, 0.05, gd * 0.50, [0.90, 0.92, 0.95], chromeMat);
+            const potX = rotAxis === 'z' ? px : px - 0.42;
+            const potZ = rotAxis === 'z' ? pz - 0.42 : pz;
+            roadMesh.addCylinder(potX, y + 1.50, potZ, 0.26, 0.25, 0.44, 12, 'y', [0.96, 0.98, 1.0], chromeMat);
+            roadMesh.addBox(etX, y + 2.12, etZ, 0.28, 0.34, 0.28, [0.08, 0.48, 0.88], { rough: 0.32, metal: 0.55 });
+            roadMesh.addCylinder(px, y + 2.0, pz, 0.025, 0.028, 1.5, 6, 'y', [0.90, 0.92, 0.95], chromeMat);
+            roadMesh.addOctagonalUmbrella(px, y + 2.58, pz, 1.45, 0.52, tCol, 1.15);
+            circleObs.push({ x: px, z: pz, r: 0.95 });
+          }
+        }
+
+        function addHouse(hx, hz, w, d, wallH, wallCol, facingZ) {
+          const y = CURB_Y;
+          const dir = facingZ ? 1 : -1;
+          stoneMesh.addBox(hx, y + 0.32, hz, w + 0.24, 0.64, d + 0.24, [0.88, 0.86, 0.84], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
+          wallMesh.addBox(hx, y + 0.64 + (wallH - 0.64) * 0.5, hz, w, wallH - 0.64, d, wallCol, { ...wallMat, aoTop: 0.96, aoBot: 0.35 });
+
+          const fz = hz + dir * (d * 0.5);
+          sidewalkMesh.addBox(hx, y + 0.14, fz + dir * 1.1, w * 0.68, 0.28, 2.2, [0.88, 0.84, 0.78], { ...paveMat, aoTop: 0.9, aoBot: 0.18 });
+          stoneMesh.addBox(hx - w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
+          stoneMesh.addBox(hx + w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
+          wallMesh.addBox(hx, y + 2.84, fz + dir * 1.15, w * 0.74, 0.18, 2.4, [0.92, 0.91, 0.89], { ...wallMat, aoTop: 0.95, aoBot: 0.22 });
+
+          roadMesh.addBox(hx - w * 0.18, y + 1.32, fz + dir * 0.03, 1.08, 2.22, 0.08, [0.12, 0.10, 0.09], { aoTop: 0.5, aoBot: 0.12 });
+          woodMesh.addBox(hx - w * 0.18, y + 1.24, fz + dir * 0.05, 0.92, 2.02, 0.06, [0.78, 0.64, 0.52], woodMat);
+          roadMesh.addBox(hx - w * 0.26, y + 1.22, fz + dir * 0.09, 0.05, 0.14, 0.05, [0.95, 0.96, 0.98], chromeMat);
+
+          const wx = hx + w * 0.20;
+          roadMesh.addBox(wx, y + 1.62, fz + dir * 0.03, 1.66, 1.26, 0.08, [0.18, 0.19, 0.22], { aoTop: 0.65, aoBot: 0.20 });
+          roadMesh.addBox(wx, y + 1.62, fz + dir * 0.06, 1.48, 1.10, 0.05, [0.18, 0.28, 0.36], { matType: 4, rough: 0.06 });
+          wallMesh.addBox(wx, y + 2.34, fz + dir * 0.26, 1.84, 0.12, 0.52, [0.90, 0.89, 0.86], { ...wallMat, aoTop: 0.95, aoBot: 0.2 });
+          roadMesh.addBox(hx + w * 0.38, y + 2.48, fz + dir * 0.22, 0.68, 0.48, 0.28, [0.86, 0.87, 0.88], { aoTop: 0.9, aoBot: 0.35, rough: 0.45 });
+
+          const roofPeak = 2.1 + w * 0.08;
+          gentengMesh.addPitchedRoof(hx, y + wallH, hz, w + 1.5, d + 1.5, roofPeak, [0.88, 0.72, 0.62], { ...gentengMat, gableColor: wallCol });
+          gentengMesh.addBox(hx, y + wallH + roofPeak + 0.04, hz, 0.32, 0.22, d + 1.55, [0.78, 0.34, 0.18], gentengMat);
+          roadMesh.addCylinder(hx - w * 0.34, y + wallH + 0.85, hz - dir * d * 0.32, 0.48, 0.50, 1.15, 10, 'y', [0.92, 0.46, 0.06], { aoTop: 0.95, aoBot: 0.35, rough: 0.38 });
+
+          const cpX = hx - w * 0.14;
+          const cpZ = fz + dir * 2.6;
+          roadMesh.addBox(cpX, y + 2.55, cpZ, w * 0.52, 0.07, 3.0, [0.56, 0.32, 0.22], { matType: 2, texId: 5, uvScale: 8.0, aoTop: 0.85, aoBot: 0.30 });
+          roadMesh.addCylinder(cpX - w * 0.23, y + 1.28, cpZ + dir * 1.35, 0.045, 0.045, 2.54, 6, 'y', [0.46, 0.20, 0.09], rustMat);
+          roadMesh.addCylinder(cpX + w * 0.23, y + 1.28, cpZ + dir * 1.35, 0.045, 0.045, 2.54, 6, 'y', [0.46, 0.20, 0.09], rustMat);
+
+          const pagZ = fz + dir * 4.2;
+          stoneMesh.addBox(hx, y + 0.28, pagZ, w + 0.8, 0.56, 0.22, [0.82, 0.80, 0.78], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
+          [-w * 0.5, -w * 0.08, w * 0.5].forEach(pxOff => {
+            stoneMesh.addBox(hx + pxOff, y + 0.82, pagZ, 0.44, 1.64, 0.44, [0.85, 0.83, 0.80], { ...stoneMat, aoTop: 0.95, aoBot: 0.14 });
+            roadMesh.addBox(hx + pxOff, y + 1.72, pagZ, 0.24, 0.20, 0.24, [1.0, 0.86, 0.55], { matType: 5, emissive: 1.6 });
+          });
+          for (let bxOff = -w * 0.45; bxOff <= w * 0.45; bxOff += 0.65) {
+            if (Math.abs(bxOff + w * 0.08) < 0.35) continue;
+            roadMesh.addBox(hx + bxOff, y + 0.98, pagZ, 0.05, 0.88, 0.05, [0.10, 0.11, 0.13], { metal: 0.75, rough: 0.38 });
+          }
+          roadMesh.addBox(hx, y + 1.38, pagZ, w + 0.4, 0.05, 0.07, [0.10, 0.11, 0.13], { metal: 0.75, rough: 0.38 });
+
+          const minZ = Math.min(hz - d * 0.54, pagZ - 0.35);
+          const maxZ = Math.max(hz + d * 0.54, pagZ + 0.35);
+          colliders.push({ x0: hx - w * 0.54, z0: minZ, x1: hx + w * 0.54, z1: maxZ });
+        }
+
+        function addBuilding(bldgX, bldgZ, w, d, h, style, rngFn) {
+          const y = CURB_Y;
+          if (style === 'skyscraper') {
+            const glassTints = [[0.65, 0.78, 0.88], [0.58, 0.72, 0.82], [0.76, 0.78, 0.80], [0.68, 0.76, 0.74]];
+            const col = glassTints[Math.floor(rngFn() * glassTints.length)];
+            const finCol = [0.72, 0.73, 0.75];
+
+            stoneMesh.addBox(bldgX, y + 2.6, bldgZ, w + 2.2, 5.2, d + 2.2, [0.76, 0.75, 0.73], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
+            roadMesh.addBox(bldgX, y + 2.1, bldgZ, w + 2.35, 3.4, d + 2.35, [0.10, 0.16, 0.22], { matType: 4, rough: 0.06, aoTop: 0.4, aoBot: 0.12 });
+            [-w * 0.48, 0, w * 0.48].forEach(px => {
+              stoneMesh.addBox(bldgX + px, y + 2.6, bldgZ + d * 0.5 + 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
+              stoneMesh.addBox(bldgX + px, y + 2.6, bldgZ - d * 0.5 - 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
+            });
+            roadMesh.addBox(bldgX, y + 4.3, bldgZ + d * 0.5 + 2.4, w * 0.45, 0.18, 2.4, [0.88, 0.91, 0.95], chromeMat);
+
+            const h1 = h * 0.62, h2 = h * 0.38;
+            skyscraperMesh.addBox(bldgX, y + 5.2 + h1 * 0.5, bldgZ, w, h1, d, col, { ...skyMat, aoTop: 1.0, aoBot: 0.22 });
+            skyscraperMesh.addBox(bldgX, y + 5.2 + h1 + h2 * 0.5, bldgZ, w * 0.84, h2, d * 0.84, col, { ...skyMat, aoTop: 1.0, aoBot: 0.30 });
+
+            [[-w * 0.5, -d * 0.5], [w * 0.5, -d * 0.5], [-w * 0.5, d * 0.5], [w * 0.5, d * 0.5]].forEach(([fx, fz]) => {
+              wallMesh.addBox(bldgX + fx, y + 5.2 + h1 * 0.5, bldgZ + fz, 1.45, h1 + 0.6, 1.45, finCol, wallMat);
+            });
+            wallMesh.addBox(bldgX, y + 5.2 + h1, bldgZ, w + 0.9, 0.85, d + 0.9, finCol, wallMat);
+
+            const topY = y + 5.2 + h;
+            wallMesh.addBox(bldgX, topY + 0.6, bldgZ, w * 0.86, 1.2, d * 0.86, [0.58, 0.60, 0.64], wallMat);
+            wallMesh.addBox(bldgX - w * 0.14, topY + 2.2, bldgZ + d * 0.12, w * 0.32, 2.2, d * 0.28, [0.46, 0.48, 0.52], wallMat);
+            roadMesh.addCylinder(bldgX + w * 0.16, topY + 1.8, bldgZ - d * 0.12, 0.95, 0.95, 1.2, 8, 'y', [0.76, 0.78, 0.80], chromeMat);
+            roadMesh.addCylinder(bldgX, topY + 4.8, bldgZ, 0.10, 0.22, 6.2, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
+            roadMesh.addBox(bldgX, topY + 8.0, bldgZ, 0.35, 0.35, 0.35, [1.0, 0.12, 0.08], { matType: 5, emissive: 3.4 });
+          } else {
+            const rukoCols = [[0.88, 0.84, 0.76], [0.80, 0.86, 0.88], [0.88, 0.80, 0.72], [0.82, 0.86, 0.80]];
+            const col = rukoCols[Math.floor(rngFn() * rukoCols.length)];
+            wallMesh.addBox(bldgX, y + h * 0.5, bldgZ, w, h, d, col, { ...wallMat, aoTop: 0.96, aoBot: 0.16 });
+            for (let ux = -w * 0.5; ux <= w * 0.5 + 0.1; ux += w / 3) {
+              wallMesh.addBox(bldgX + ux, y + h * 0.5, bldgZ + d * 0.5 + 0.1, 0.45, h, 0.35, [0.76, 0.75, 0.72], wallMat);
+            }
+            for (let u = -1; u <= 1; u++) {
+              const rx = bldgX + u * (w * 0.32);
+              roadMesh.addBox(rx, y + 1.55, bldgZ + d * 0.5 + 0.06, w * 0.26, 2.95, 0.08, [0.48, 0.51, 0.55], { texId: 5, uvScale: 10.0, rough: 0.48, metal: 0.65, aoBot: 0.14 });
+              roadMesh.addBox(rx, y + 5.2, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
+              roadMesh.addBox(rx, y + 7.6, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
+              roadMesh.addBox(rx + w * 0.11, y + 4.1, bldgZ + d * 0.5 + 0.24, 0.62, 0.44, 0.26, [0.86, 0.87, 0.88], { rough: 0.45 });
+            }
+            wallMesh.addBox(bldgX, y + 3.25, bldgZ + d * 0.5 + 0.9, w * 0.98, 0.22, 1.8, [0.74, 0.73, 0.70], wallMat);
+            const awCols = [[0.05, 0.44, 0.84], [0.86, 0.20, 0.16], [0.08, 0.56, 0.30]];
+            roadMesh.addTarpSheet(bldgX, y + 3.05, bldgZ + d * 0.5 + 1.15, w * 0.94, 1.75, 0.05, 3, 2, awCols[Math.floor(rngFn() * awCols.length)], 0.35, 0, -0.24);
+            wallMesh.addBox(bldgX, y + h + 0.35, bldgZ, w + 0.3, 0.7, d + 0.3, [0.56, 0.57, 0.60], wallMat);
+            roadMesh.addCylinder(bldgX - w * 0.28, y + h + 1.2, bldgZ, 0.52, 0.54, 1.25, 10, 'y', [0.04, 0.48, 0.85], { rough: 0.35 });
+            roadMesh.addCylinder(bldgX + w * 0.28, y + h + 1.2, bldgZ, 0.52, 0.54, 1.25, 10, 'y', [0.92, 0.44, 0.06], { rough: 0.35 });
+          }
+          colliders.push({ x0: bldgX - w * 0.54, z0: bldgZ - d * 0.54, x1: bldgX + w * 0.54, z1: bldgZ + d * 0.54 });
+        }
+
+        // Landmark: TUGU MONAS JAKARTA at (110, -110)
+        if (bx === 110 && bz === -110) {
+          roadMesh.addBox(bx, 0.18, bz, 188, 0.08, 188, [0.16, 0.38, 0.15], { aoTop: 0.92, aoBot: 0.6, rough: 0.94 });
+          stoneMesh.addBox(bx, 0.8, bz, 44, 1.4, 44, [0.88, 0.86, 0.82], { ...stoneMat, aoTop: 1.0, aoBot: 0.2 });
+          wallMesh.addBox(bx, 4.5, bz, 28, 6.2, 28, [0.92, 0.90, 0.86], { ...wallMat, aoTop: 1.0, aoBot: 0.25 });
+          wallMesh.addCylinder(bx, 34.0, bz, 3.4, 6.2, 54.0, 4, 'y', [0.94, 0.93, 0.90], { ...wallMat, aoTop: 1.0, aoBot: 0.35 });
+          wallMesh.addBox(bx, 61.5, bz, 8.8, 1.8, 8.8, [0.92, 0.91, 0.88], wallMat);
+          roadMesh.addCylinder(bx, 65.5, bz, 0.4, 2.2, 6.8, 10, 'y', [1.0, 0.78, 0.15], chromeMat);
+          roadMesh.addBox(bx, 67.8, bz, 1.6, 2.2, 1.6, [1.0, 0.82, 0.22], { matType: 5, emissive: 2.2 });
+          colliders.push({ x0: bx - 24, z0: bz - 24, x1: bx + 24, z1: bz + 24 });
+          for (let a = 0; a < 14; a++) {
+            const ang = (a / 14) * Math.PI * 2;
+            addTree(bx + Math.cos(ang) * 68, bz + Math.sin(ang) * 68, 1.30, a % 2 === 0);
+          }
+        } else {
+          const isCBD = Math.abs(bx) <= 120 && Math.abs(bz) <= 120;
+          const isPerumahan = (ix + iz) % 2 === 1 && !isCBD;
+
+          if (isCBD) {
+            [[-54, -54], [54, -54], [-54, 54], [54, 54]].forEach(([ox, oz]) => {
+              addBuilding(bx + ox, bz + oz, 26 + rng() * 12, 26 + rng() * 12, 36 + rng() * 42, 'skyscraper', rng);
+            });
+            addBuilding(bx, bz - 74, 30, 16, 10.2, 'ruko', rng);
+            addHouse(bx, bz + 72, 15, 12, 4.6, [0.90, 0.86, 0.78], true);
+            addHouse(bx - 72, bz, 14, 14, 4.5, [0.85, 0.89, 0.84], false);
+            addTree(bx - 16, bz, 1.15, false);
+            addTree(bx + 16, bz, 1.15, true);
+          } else if (isPerumahan) {
+            const houseCols = [
+              [0.92, 0.88, 0.78], [0.84, 0.90, 0.85], [0.91, 0.82, 0.74], [0.86, 0.88, 0.92], [0.93, 0.91, 0.84]
+            ];
+            for (let rx = -66; rx <= 66; rx += 33) {
+              for (let rz = -62; rz <= 62; rz += 40) {
+                if (Math.abs(rx) < 12 && Math.abs(rz) < 12) continue;
+                const col = houseCols[Math.floor(rng() * houseCols.length)];
+                addHouse(bx + rx, bz + rz, 14 + rng() * 3.5, 11.5 + rng() * 3, 4.3 + rng() * 1.1, col, rz > 0);
+                if (rng() > 0.35) addTree(bx + rx + 11.5, bz + rz + 8, 0.85 + rng() * 0.35, rng() > 0.65);
+              }
+            }
+            stoneMesh.addBox(bx, 1.1, bz, 4.0, 2.0, 3.6, [0.82, 0.84, 0.80], stoneMat);
+            roadMesh.addTarpSheet(bx, 2.5, bz, 5.0, 4.4, 0.14, 4, 4, [0.05, 0.48, 0.92], 1.1);
+          } else {
+            addBuilding(bx - 52, bz - 52, 26, 26, 26 + rng() * 20, 'skyscraper', rng);
+            addBuilding(bx + 52, bz + 52, 24, 24, 22 + rng() * 18, 'skyscraper', rng);
+            addBuilding(bx + 48, bz - 56, 28, 16, 10.0, 'ruko', rng);
+            addBuilding(bx - 48, bz + 56, 28, 16, 10.0, 'ruko', rng);
+            addHouse(bx, bz - 56, 15, 12, 4.5, [0.91, 0.87, 0.78], false);
+            addHouse(bx, bz + 56, 15, 12, 4.5, [0.84, 0.89, 0.85], true);
+            addHouse(bx - 56, bz, 14, 14, 4.4, [0.92, 0.84, 0.77], true);
+            addHouse(bx + 56, bz, 14, 14, 4.4, [0.88, 0.89, 0.92], false);
+            addTree(bx, bz, 1.2, false);
+          }
+
+          // Sidewalk edge PKL Stalls + Trees + Streetlights (kept slightly inward so Halte & pedestrian path stay clear!)
+          const eN = bz - blockSize * 0.5 - 1.35;
+          const eS = bz + blockSize * 0.5 + 1.35;
+          const eW = bx - blockSize * 0.5 - 1.35;
+          const eE = bx + blockSize * 0.5 + 1.35;
+
+          for (let off = -78; off <= 78; off += 26) {
+            if (rng() > 0.18) addPKLStall(bx + off, eN, 'x', rng() > 0.45 ? 'warung' : 'gerobak', rng);
+            if (rng() > 0.18) addPKLStall(bx + off, eS, 'x', rng() > 0.45 ? 'warung' : 'gerobak', rng);
+            if (rng() > 0.18) addPKLStall(eW, bz + off, 'z', rng() > 0.45 ? 'warung' : 'gerobak', rng);
+            if (rng() > 0.18) addPKLStall(eE, bz + off, 'z', rng() > 0.45 ? 'warung' : 'gerobak', rng);
+          }
+
+          for (let off = -80; off <= 80; off += 40) {
+            addTree(bx + off + 13, eN - 0.9, 0.92, off % 80 === 0);
+            addTree(bx + off - 13, eS + 0.9, 0.92, off % 80 !== 0);
+            roadMesh.addCylinder(bx + off, 3.3, eN + 0.4, 0.08, 0.12, 6.4, 6, 'y', [0.32, 0.35, 0.38], { aoTop: 0.9, aoBot: 0.25, metal: 0.65, rough: 0.4 });
+            roadMesh.addBox(bx + off, 6.5, eN - 0.8, 0.35, 0.14, 1.5, [0.9, 0.92, 0.95], chromeMat);
+            roadMesh.addBox(bx + off, 6.40, eN - 1.3, 0.32, 0.06, 0.5, [1.0, 0.92, 0.72], { matType: 5, emissive: 2.6 });
+            circleObs.push({ x: bx + off, z: eN + 0.4, r: 0.35 });
+          }
+        }
+
+        // Perimeter skyline towers along block outer borders
+        if (iz === 0) {
+          addBuilding(bx - 50, -515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
+          addBuilding(bx + 50, -515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
+        }
+        if (iz === 3) {
+          addBuilding(bx - 50, 515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
+          addBuilding(bx + 50, 515, 34, 24, 24 + rng() * 38, 'skyscraper', rng);
+        }
+        if (ix === 0) {
+          addBuilding(-515, bz - 50, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
+          addBuilding(-515, bz + 50, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
+        }
+        if (ix === 3) {
+          addBuilding(515, bz - 50, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
+          addBuilding(515, bz + 50, 24, 34, 24 + rng() * 38, 'skyscraper', rng);
+        }
+
+        chunks.push({
+          cx: bx, cz: bz, radius: 170,
+          roadMesh: roadMesh.build(gl),
+          sidewalkMesh: sidewalkMesh.build(gl),
+          skyscraperMesh: skyscraperMesh.build(gl),
+          wallMesh: wallMesh.build(gl),
+          stoneMesh: stoneMesh.build(gl),
+          gentengMesh: gentengMesh.build(gl),
+          woodMesh: woodMesh.build(gl),
+          foliageMesh: foliageMesh.build(gl),
+          bannerMesh: bannerMesh.build(gl)
+        });
+      }
     }
 
-    // Halte Mikrotrans Shelter Mesh
+    // FIXED Halte Mikrotrans Shelter Mesh:
+    // +X = Outer sidewalk/park side (BACK glass wall & pillars), -X = ROAD side (OPEN bench, totem & boarding side!)
+    // Grounded cleanly on sidewalk (local y=0..0.06 deck) so zero floating gap!
     const halteMb = new MeshBuilder();
-    halteMb.addBox(0, 0.08, 0, 2.2, 0.16, 4.8, [0.76, 0.78, 0.82], { aoTop: 0.95, aoBot: 0.22 });
-    halteMb.addCylinder(-0.85, 1.4, -2.0, 0.05, 0.05, 2.6, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
-    halteMb.addCylinder(-0.85, 1.4,  2.0, 0.05, 0.05, 2.6, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
-    halteMb.addBox(0, 2.75, 0, 1.9, 0.14, 4.6, [0.02, 0.56, 0.88], { aoTop: 1.0, aoBot: 0.45, rough: 0.35 });
-    halteMb.addBox(-0.85, 1.35, 0, 0.06, 2.4, 4.1, [0.65, 0.84, 0.96], { matType: 4, aoTop: 0.95, aoBot: 0.4 });
-    halteMb.addCylinder(0.65, 1.5, 2.1, 0.04, 0.04, 3.0, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
-    halteMb.addBox(0.65, 2.85, 2.1, 0.14, 0.65, 0.55, [0.04, 0.62, 0.96], { matType: 5, emissive: 1.8 });
-    halteMb.addBox(-0.45, 0.54, 0, 0.52, 0.10, 2.6, [0.04, 0.52, 0.82], { aoTop: 0.95, aoBot: 0.3 });
+    halteMb.addBox(0, 0.03, 0, 2.1, 0.06, 4.8, [0.76, 0.78, 0.82], { aoTop: 0.95, aoBot: 0.22 });
+    halteMb.addCylinder(0.85, 1.38, -2.0, 0.05, 0.05, 2.6, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
+    halteMb.addCylinder(0.85, 1.38,  2.0, 0.05, 0.05, 2.6, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
+    halteMb.addBox(0, 2.72, 0, 1.9, 0.14, 4.6, [0.02, 0.56, 0.88], { aoTop: 1.0, aoBot: 0.45, rough: 0.35 });
+    halteMb.addBox(0.85, 1.34, 0, 0.06, 2.38, 4.1, [0.65, 0.84, 0.96], { matType: 4, aoTop: 0.95, aoBot: 0.4 });
+    halteMb.addCylinder(-0.65, 1.48, 2.1, 0.04, 0.04, 3.0, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
+    halteMb.addBox(-0.65, 2.82, 2.1, 0.14, 0.65, 0.55, [0.04, 0.62, 0.96], { matType: 5, emissive: 1.8 });
+    // Bench faces road (-X) with backrest against glass (+X)
+    halteMb.addBox(0.45, 0.46, 0, 0.48, 0.09, 2.6, [0.04, 0.52, 0.82], { aoTop: 0.95, aoBot: 0.3 });
+    halteMb.addBox(0.66, 0.72, 0, 0.08, 0.42, 2.6, [0.04, 0.44, 0.72], { aoTop: 0.95, aoBot: 0.3 });
 
+    // Clean Painted JakLingko Bus-Stop Bay Marking (Realistic corner brackets instead of opaque cyan block!)
     const zoneMb = new MeshBuilder();
-    zoneMb.addBox(0, 0.015, 0, 3.8, 0.02, 7.2, [0.0, 0.88, 1.0], { matType: 5, emissive: 1.6 });
+    const zCol = [0.0, 0.85, 1.0];
+    const zEm = { matType: 5, emissive: 1.6 };
+    // 4 Corner Painted L-Lines + Roadside Curb Bar
+    zoneMb.addBox(-1.6, 0.012,  3.5, 0.8, 0.015, 0.18, zCol, zEm);
+    zoneMb.addBox( 1.6, 0.012,  3.5, 0.8, 0.015, 0.18, zCol, zEm);
+    zoneMb.addBox(-1.6, 0.012, -3.5, 0.8, 0.015, 0.18, zCol, zEm);
+    zoneMb.addBox( 1.6, 0.012, -3.5, 0.8, 0.015, 0.18, zCol, zEm);
+    zoneMb.addBox(-1.95, 0.012,  2.7, 0.18, 0.015, 1.6, zCol, zEm);
+    zoneMb.addBox( 1.95, 0.012,  2.7, 0.18, 0.015, 1.6, zCol, zEm);
+    zoneMb.addBox(-1.95, 0.012, -2.7, 0.18, 0.015, 1.6, zCol, zEm);
+    zoneMb.addBox( 1.95, 0.012, -2.7, 0.18, 0.015, 1.6, zCol, zEm);
+    zoneMb.addBox( 0.00, 0.012,  0.0, 0.35, 0.015, 1.6, [0.98, 0.76, 0.10], zEm); // Center bay chevron bar
+
     const chevMb = new MeshBuilder();
-    chevMb.addBox(0, 0.018, 0, 1.4, 0.02, 2.2, [0.1, 0.95, 0.85], { matType: 5, emissive: 1.5 });
+    chevMb.addBox(0, 0.016, 0, 0.9, 0.016, 1.8, [0.1, 0.92, 0.85], { matType: 5, emissive: 1.4 });
+
+    // Dynamic Emissive Traffic Signal Lamp Cubes (R/Y/G)
+    const sigRedMb = new MeshBuilder();
+    sigRedMb.addBox(0, 0.28, 0, 0.22, 0.22, 0.36, [1.0, 0.10, 0.08], { matType: 5, emissive: 3.4 });
+    const sigAmberMb = new MeshBuilder();
+    sigAmberMb.addBox(0, 0.0, 0, 0.22, 0.22, 0.36, [1.0, 0.72, 0.05], { matType: 5, emissive: 3.0 });
+    const sigGreenMb = new MeshBuilder();
+    sigGreenMb.addBox(0, -0.28, 0, 0.22, 0.22, 0.36, [0.10, 0.96, 0.35], { matType: 5, emissive: 3.0 });
 
     return {
-      roadMesh: roadMesh.build(gl),
-      sidewalkMesh: sidewalkMesh.build(gl),
-      skyscraperMesh: skyscraperMesh.build(gl),
-      wallMesh: wallMesh.build(gl),
-      stoneMesh: stoneMesh.build(gl),
-      gentengMesh: gentengMesh.build(gl),
-      woodMesh: woodMesh.build(gl),
-      foliageMesh: foliageMesh.build(gl),
-      bannerMesh: bannerMesh.build(gl),
+      roadBaseMesh: roadBaseMesh.build(gl),
+      chunks,
       halteMesh: halteMb.build(gl),
       zoneMesh: zoneMb.build(gl),
       chevMesh: chevMb.build(gl),
+      sigRedMesh: sigRedMb.build(gl),
+      sigAmberMesh: sigAmberMb.build(gl),
+      sigGreenMesh: sigGreenMb.build(gl),
+      intersections,
       colliders,
+      circleObs,
+      pklSpots,
+      sidewalkLoops,
       GRID
+    };
+  }
+
+  function buildStopsFromNodes(nodes, stopNames, roundTripOffset = false) {
+    const stops = [];
+    const stopCount = stopNames.length;
+    for (let i = 0; i < stopCount; i++) {
+      const fromNode = i < stopCount - 1 ? nodes[i] : nodes[i - 1];
+      const toNode   = i < stopCount - 1 ? nodes[i + 1] : nodes[i];
+      const fx = GRID[fromNode[0]], fz = GRID[fromNode[1]];
+      const tx = GRID[toNode[0]],   tz = GRID[toNode[1]];
+      let dx = tx - fx, dz = tz - fz;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len; dz /= len;
+
+      const leftX = dz, leftZ = -dx;
+      const along = i === 0 ? (roundTripOffset ? 48 : 42) : (i === stopCount - 1 ? 168 : 68);
+      stops.push({
+        index: i, name: stopNames[i],
+        x: fx + dx * along + leftX * 5.2,
+        z: fz + dz * along + leftZ * 5.2,
+        halteX: fx + dx * along + leftX * 9.4,
+        halteZ: fz + dz * along + leftZ * 9.4,
+        yaw: Math.atan2(dx, dz),
+        dirX: dx, dirZ: dz, gridNode: fromNode
+      });
+    }
+
+    const pathPoints = [];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const sA = stops[i];
+      pathPoints.push([sA.x, sA.z]);
+      if (i < stops.length - 2) {
+        const nMid = nodes[i + 1];
+        pathPoints.push([GRID[nMid[0]] + sA.dirZ * 4.2, GRID[nMid[1]] - sA.dirX * 4.2]);
+      }
+    }
+    const lastStop = stops[stops.length - 1];
+    pathPoints.push([lastStop.x, lastStop.z]);
+
+    const s0 = stops[0];
+    return {
+      stops, nodes, pathPoints,
+      spawnX: s0.x - s0.dirX * 14.0,
+      spawnZ: s0.z - s0.dirZ * 14.0,
+      spawnYaw: s0.yaw
     };
   }
 
@@ -622,49 +652,21 @@ window.CITY = (() => {
       nodes.push([gx, gz]);
     }
 
-    const stops = [];
-    for (let i = 0; i < stopCount; i++) {
-      const fromNode = i < stopCount - 1 ? nodes[i] : nodes[i - 1];
-      const toNode   = i < stopCount - 1 ? nodes[i + 1] : nodes[i];
-      const fx = GRID[fromNode[0]], fz = GRID[fromNode[1]];
-      const tx = GRID[toNode[0]],   tz = GRID[toNode[1]];
-      let dx = tx - fx, dz = tz - fz;
-      const len = Math.hypot(dx, dz) || 1;
-      dx /= len; dz /= len;
-
-      const leftX = dz, leftZ = -dx;
-      const along = i === 0 ? 48 : (i === stopCount - 1 ? 168 : 68);
-      stops.push({
-        index: i, name: route.stops[i],
-        x: fx + dx * along + leftX * 5.2,
-        z: fz + dz * along + leftZ * 5.2,
-        halteX: fx + dx * along + leftX * 9.4,
-        halteZ: fz + dz * along + leftZ * 9.4,
-        yaw: Math.atan2(dx, dz),
-        dirX: dx, dirZ: dz, gridNode: fromNode
-      });
-    }
-
-    const pathPoints = [];
-    for (let i = 0; i < stops.length - 1; i++) {
-      const sA = stops[i];
-      pathPoints.push([sA.x, sA.z]);
-      if (i < stops.length - 2) {
-        const nMid = nodes[i + 1];
-        pathPoints.push([GRID[nMid[0]] + sA.dirZ * 4.2, GRID[nMid[1]] - sA.dirX * 4.2]);
-      }
-    }
-    const lastStop = stops[stops.length - 1];
-    pathPoints.push([lastStop.x, lastStop.z]);
-
-    const s0 = stops[0];
-    return {
-      stops, nodes, pathPoints,
-      spawnX: s0.x - s0.dirX * 16.0,
-      spawnZ: s0.z - s0.dirZ * 16.0,
-      spawnYaw: s0.yaw
-    };
+    const res = buildStopsFromNodes(nodes, route.stops, false);
+    res.isReturn = false;
+    return res;
   }
 
-  return { buildJakartaWorld, buildRouteStops, getGroundHeight, GRID, ROAD_HALF };
+  function buildReturnRouteStops(prevRouteData, route, toggleReturn) {
+    const baseNodes = [...prevRouteData.nodes].reverse();
+    const baseNames = [...route.stops].reverse();
+    const res = buildStopsFromNodes(baseNodes, toggleReturn ? baseNames : route.stops, true);
+    res.isReturn = Boolean(toggleReturn);
+    return res;
+  }
+
+  return {
+    buildJakartaWorld, buildRouteStops, buildReturnRouteStops,
+    getGroundHeight, isRoadCongested, GRID, ROAD_HALF
+  };
 })();
