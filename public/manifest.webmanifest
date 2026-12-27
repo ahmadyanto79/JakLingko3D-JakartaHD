@@ -3,7 +3,7 @@
   "short_name": "JakLingko 3D",
   "description": "Simulator Angkot JakLingko 3D HD dengan 99 rute resmi DKI Jakarta",
   "start_url": "./index.html",
-  "display": "landscape",
+  "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#060d18",
   "theme_color": "#0284c7",

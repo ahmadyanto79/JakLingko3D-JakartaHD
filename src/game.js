@@ -261,14 +261,37 @@ window.GAME = (() => {
       if (!isOpen) m.classList.add('open');
     }
 
+    const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
+
+    function checkOrientationGuard() {
+      const rp = document.getElementById('rotatePrompt');
+      if (!rp) return;
+      const isPortraitMobile = isTouchDevice && window.innerHeight > window.innerWidth;
+      rp.classList.toggle('show', isPortraitMobile);
+    }
+
+    async function lockLandscapeMode() {
+      try {
+        if (isTouchDevice && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen().catch(() => {});
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape').catch(() => {});
+        }
+      } catch (_) {}
+      checkOrientationGuard();
+    }
+
     // Resize Handling (HD crisp & responsive)
     function onResize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
       canvas.width = Math.floor(window.innerWidth * dpr);
       canvas.height = Math.floor(window.innerHeight * dpr);
       renderer.resize(canvas.width, canvas.height);
+      checkOrientationGuard();
     }
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
     onResize();
 
     // === BUILD UI CONTROLS & ROUTE LIST ===
@@ -322,6 +345,7 @@ window.GAME = (() => {
 
     function startDriving() {
       window.AUDIO.init();
+      lockLandscapeMode();
       gameStarted = true;
       document.getElementById('titleOverlay').classList.add('hidden');
       document.getElementById('hud').classList.add('visible');
@@ -331,6 +355,8 @@ window.GAME = (() => {
     }
 
     document.getElementById('btnStartGame').onclick = startDriving;
+    const btnForceLand = document.getElementById('btnForceLandscape');
+    if (btnForceLand) btnForceLand.onclick = () => { window.AUDIO.init(); lockLandscapeMode(); };
     document.getElementById('btnBrowseRoutes').onclick = () => toggleModal('routeModal');
     document.getElementById('btnRoutes').onclick = () => toggleModal('routeModal');
     document.getElementById('btnAudio').onclick = () => toggleModal('audioModal');
@@ -386,10 +412,14 @@ window.GAME = (() => {
     }
     const btnTouchToggle = document.getElementById('btnTouchToggle');
     if (btnTouchToggle) {
-      btnTouchToggle.onclick = () => document.getElementById('touchControls').classList.toggle('show');
+      btnTouchToggle.onclick = () => {
+        const show = document.getElementById('touchControls').classList.toggle('show');
+        document.body.classList.toggle('touch-active', show);
+      };
     }
-    if ('ontouchstart' in window || window.innerWidth < 760) {
+    if (isTouchDevice) {
       document.getElementById('touchControls').classList.add('show');
+      document.body.classList.add('touch-active');
     }
 
     function updateHUDStatic() {
