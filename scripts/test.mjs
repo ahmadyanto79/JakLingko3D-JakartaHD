@@ -50,10 +50,13 @@ for (let i = 0; i < routes.length; i++) {
   }
 }
 
-// Verify GLSL #version 300 es headers & required rain/smoke shaders in shaders.js
+// Verify GLSL #version 300 es headers & required grass/rain/smoke shaders in shaders.js
 const shaderCtx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'src/shaders.js'), 'utf8'), shaderCtx);
-for (const reqShader of ['SHADOW_VERT', 'SKY_VERT', 'SKY_FRAG', 'PBR_VERT', 'PBR_FRAG', 'RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'SMOKE_VERT', 'SMOKE_FRAG']) {
+for (const reqShader of [
+  'SHADOW_VERT', 'SKY_VERT', 'SKY_FRAG', 'PBR_VERT', 'PBR_FRAG',
+  'GRASS_VERT', 'GRASS_FRAG', 'RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'SMOKE_VERT', 'SMOKE_FRAG'
+]) {
   if (!shaderCtx.window.SHADERS[reqShader]) throw new Error(`Missing shader ${reqShader}`);
 }
 for (const [k, v] of Object.entries(shaderCtx.window.SHADERS)) {
@@ -62,9 +65,20 @@ for (const [k, v] of Object.entries(shaderCtx.window.SHADERS)) {
   }
 }
 
-// Runtime WebGL2 Simulation Test: 24h Sun/Moon/Stars Cycle, Infrequent Rain -> Becek -> Dry, Exhaust Smoke & Anti-Phasing Traffic
+// Verify HUD markup removes clutter buttons & places Camera/Settings right by Minimap in .hud-tr
+const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+for (const removedId of ['id="btnRoutes"', 'id="btnDoor"', 'id="btnLights"', 'id="btnTime"', 'id="btnWeather"', 'id="chkAutoTime"']) {
+  if (indexHtml.includes(removedId)) throw new Error(`HUD control ${removedId} should have been removed cleanly`);
+}
+const trMatch = indexHtml.match(/<div class="hud-tr">([\s\S]*?)<div class="hud-bl">/);
+if (!trMatch || !trMatch[1].includes('id="btnCam"') || !trMatch[1].includes('id="btnAudio"') || !trMatch[1].includes('id="minimap"')) {
+  throw new Error('Expected btnCam, btnAudio, and minimap grouped inside .hud-tr');
+}
+
+// Runtime WebGL2 Simulation Test: 24h Cycle, Auto Headlights, Animated Grass, Elevated Flyovers, Fountain & Wet Wheel Splashes
 let rainInstDraws = 0;
 let smokeInstDraws = 0;
+let grassInstDraws = 0;
 let uniformMatrixCount = 0;
 let matrixNanErrors = 0;
 let activeProgTag = '';
@@ -90,6 +104,7 @@ const stubGL = new Proxy({}, {
         if (sh.src.includes('aInst0')) prog.tag = 'SMOKE';
         else if (sh.src.includes('streakLen')) prog.tag = 'RAIN';
         else if (sh.src.includes('onRoadHeight')) prog.tag = 'SPLASH';
+        else if (sh.src.includes('uGrassMask')) prog.tag = 'GRASS';
       }
     };
     if (prop === 'useProgram') return (prog) => { activeProgTag = prog?.tag || ''; };
@@ -98,6 +113,7 @@ const stubGL = new Proxy({}, {
     if (prop === 'drawArraysInstanced') return (_mode, _first, _count, primCount) => {
       if (activeProgTag === 'RAIN') rainInstDraws += primCount;
       else if (activeProgTag === 'SMOKE') smokeInstDraws += primCount;
+      else if (activeProgTag === 'GRASS') grassInstDraws += primCount;
     };
     if (prop === 'uniformMatrix4fv') return (_loc, _tr, data) => {
       uniformMatrixCount++;
@@ -141,6 +157,15 @@ simCtx.window.window = simCtx.window;
 for (const file of srcFiles) {
   vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), simCtx);
 }
+const mockWorld = simCtx.window.CITY.buildJakartaWorld(stubGL);
+if (!mockWorld.concreteMesh || !mockWorld.flyoverRoadMesh || !mockWorld.grassMaskTex || !mockWorld.fountainCenter) {
+  throw new Error('Expected concreteMesh, flyoverRoadMesh, grassMaskTex, and fountainCenter on Jakarta world');
+}
+const mockTrafficMeshes = simCtx.window.ANGKOT.buildTrafficMeshes(stubGL);
+for (const pKey of ['plateCar', 'plateSedan', 'plateSUV', 'platePickup', 'plateJakAI', 'plateBus', 'plateMotor']) {
+  if (!mockTrafficMeshes[pKey]) throw new Error(`Missing AI vehicle license plate mesh: ${pKey}`);
+}
+
 simCtx.window.GAME.startApp();
 if (typeof rafCb !== 'function') throw new Error('startApp did not schedule renderFrame');
 
@@ -152,7 +177,7 @@ if (noonAtm.trueSunDir[1] < 0.8 || midnightAtm.moonDir[1] < 0.8) {
   throw new Error(`Invalid sun/moon zenith vectors: noonSunY=${noonAtm.trueSunDir[1]}, midMoonY=${midnightAtm.moonDir[1]}`);
 }
 
-// Run 4400 frames (220s @ 50ms): verifies initial clear stretch, infrequent rain, post-rain Becek -> Cerah drying, & exhaust smoke!
+// Run 4400 frames (220s @ 50ms): verifies auto headlights ON/OFF, elevated flyovers, 24h periods, infrequent rain, Becek -> dry, animated grass & exhaust!
 const seenPeriods = new Set();
 let maxRainInstanced = 0;
 let initialDryFrames = 0;
@@ -160,23 +185,32 @@ let sawRainState = false;
 let sawBecekAfterRain = false;
 let sawDryAfterRain = false;
 let sawIntermediateCanopyDraw = false;
+let sawLightsOn = false;
+let sawLightsOff = false;
+let maxElevatedCount = 0;
 let simMs = 0;
 for (let f = 0; f < 4400; f++) {
   simMs += 50;
   const beforeRain = rainInstDraws;
   rafCb(simMs);
+  const dbg = simCtx.window.GAME.getDebugState();
   const deltaRain = rainInstDraws - beforeRain;
   if (deltaRain > maxRainInstanced) maxRainInstanced = deltaRain;
   if (!sawRainState && deltaRain === 0) initialDryFrames++;
-  const btnTxt = elements.btnTime?.textContent || '';
-  for (const p of ['Pagi', 'Siang', 'Sore', 'Malam']) if (btnTxt.includes(p)) seenPeriods.add(p);
-  const wTxt = elements.btnWeather?.textContent || '';
-  if (wTxt.includes('Hujan')) sawRainState = true;
-  if (sawRainState && wTxt.includes('Becek')) sawBecekAfterRain = true;
-  if (sawRainState && deltaRain === 0 && wTxt.includes('Cerah')) sawDryAfterRain = true;
+  if (dbg) {
+    seenPeriods.add(dbg.period);
+    if (dbg.elevatedTrafficCount > maxElevatedCount) maxElevatedCount = dbg.elevatedTrafficCount;
+    if (dbg.headlights) sawLightsOn = true;
+    else sawLightsOff = true;
+    if (dbg.rainLevel > 0.45) sawRainState = true;
+    if (sawRainState && dbg.rainLevel <= 0.10 && dbg.wetness > 0.14) sawBecekAfterRain = true;
+    if (sawRainState && deltaRain === 0 && dbg.wetness <= 0.14) sawDryAfterRain = true;
+  }
   if (deltaRain > 180 && deltaRain < 1800) sawIntermediateCanopyDraw = true;
 }
 if (matrixNanErrors > 0) throw new Error(`Detected ${matrixNanErrors} NaN matrix elements during simulation!`);
+if (maxElevatedCount < 28) throw new Error(`Expected >= 28 elevated flyover vehicles, got ${maxElevatedCount}`);
+if (!sawLightsOn || !sawLightsOff) throw new Error(`Expected automatic headlights ON & OFF cycle (on=${sawLightsOn}, off=${sawLightsOff})`);
 if (initialDryFrames < 1200) throw new Error(`Rain started too early! Expected rare initial dry stretch >= 60s (${initialDryFrames} frames)`);
 if (maxRainInstanced < 500 || !sawRainState || !sawBecekAfterRain || !sawDryAfterRain || !sawIntermediateCanopyDraw) {
   throw new Error(`Expected infrequent dry->rain->Becek->dry cycle (maxRain=${maxRainInstanced}, sawRain=${sawRainState}, becek=${sawBecekAfterRain}, dryAfter=${sawDryAfterRain})`);
@@ -184,8 +218,11 @@ if (maxRainInstanced < 500 || !sawRainState || !sawBecekAfterRain || !sawDryAfte
 if (smokeInstDraws < 1000) {
   throw new Error(`Expected continuous instanced vehicle exhaust smoke draws, got ${smokeInstDraws}`);
 }
+if (grassInstDraws < 100000) {
+  throw new Error(`Expected continuous instanced 3D grass draws, got ${grassInstDraws}`);
+}
 for (const reqP of ['Pagi', 'Siang', 'Sore', 'Malam']) {
   if (!seenPeriods.has(reqP)) throw new Error(`Automatic 24h cycle did not visit period: ${reqP}`);
 }
 
-console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), infrequent rain (${initialDryFrames} dry frames -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} exhaust smoke inst, ${uniformMatrixCount} matrix checks, 0 NaNs.`);
+console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), auto-lights, ${maxElevatedCount} elevated flyover vehicles, ${grassInstDraws} grass inst, infrequent rain (${initialDryFrames} dry -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} smoke/splash inst, ${uniformMatrixCount} matrix checks, 0 NaNs.`);

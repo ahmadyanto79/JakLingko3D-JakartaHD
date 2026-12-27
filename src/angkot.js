@@ -315,34 +315,53 @@ window.ANGKOT = (() => {
     const tireMat = { rough: 0.88, aoBot: 0.28, aoTop: 0.85 };
     const darkTrim = { rough: 0.72, aoTop: 0.55, aoBot: 0.18 };
 
+    // Helper: realistic HD wheel with low-profile tire, brake disc rotor, caliper & 5-spoke machined alloy rim!
     function addDetailedWheel(mb, wx, wy, wz, rad, width = 0.18) {
       mb.addCylinder(wx, wy, wz, rad, rad, width, 16, 'x', [0.08, 0.09, 0.10], tireMat);
-      mb.addCylinder(wx, wy, wz, rad * 0.62, rad * 0.62, width + 0.012, 12, 'x', [0.16, 0.18, 0.22], { rough: 0.55 });
-      mb.addCylinder(wx, wy, wz, rad * 0.52, rad * 0.52, width + 0.018, 12, 'x', [0.92, 0.95, 0.99], chrome);
-      mb.addCylinder(wx, wy, wz, rad * 0.22, rad * 0.22, width + 0.024, 8, 'x', [0.96, 0.98, 1.0], chrome);
+      mb.addCylinder(wx, wy, wz, rad * 0.65, rad * 0.65, width + 0.008, 12, 'x', [0.12, 0.13, 0.16], { rough: 0.55 });
+      const sign = wx >= 0 ? 1 : -1;
+      const rimX = wx + sign * (width * 0.505);
+      // Machined brake rotor + red/titanium caliper inside barrel
+      mb.addCylinder(wx + sign * width * 0.12, wy, wz, rad * 0.48, rad * 0.48, width * 0.42, 10, 'x', [0.58, 0.61, 0.66], { metal: 0.85, rough: 0.35 });
+      mb.addBox(wx + sign * width * 0.14, wy + rad * 0.20, wz + rad * 0.24, width * 0.36, rad * 0.22, rad * 0.20, [0.76, 0.12, 0.10], { rough: 0.35, metal: 0.4 });
+      // Outer alloy lip & 5-spoke radial star
+      mb.addCylinder(wx, wy, wz, rad * 0.56, rad * 0.56, width + 0.012, 12, 'x', [0.84, 0.88, 0.94], chrome);
+      for (let s = 0; s < 5; s++) {
+        const ang = (s / 5) * Math.PI * 2;
+        const sy = wy + Math.sin(ang) * rad * 0.28;
+        const sz = wz + Math.cos(ang) * rad * 0.28;
+        mb.addBox(rimX, sy, sz, 0.016, 0.032 + Math.abs(Math.cos(ang)) * rad * 0.18, 0.032 + Math.abs(Math.sin(ang)) * rad * 0.18, [0.92, 0.95, 0.99], chrome);
+      }
+      mb.addCylinder(wx, wy, wz, rad * 0.20, rad * 0.20, width + 0.024, 8, 'x', [0.16, 0.18, 0.22], darkTrim);
     }
 
-    // Helper: 3D Sculpted Sedan / MPV / SUV with real curved hood, sloped windshields, grilles, mirrors & lights
+    // Helper: 3D Sculpted Sedan / MPV / SUV with real curved hood, chrome window trim, door handles, splitter, grilles & multi-cell lights
     function makeSculptedCar(spec) {
       const mb = new MeshBuilder();
       const {
         sections, tintPaint = true, staticCol = [0.95, 0.95, 0.96],
         wheelRad = 0.28, wheelX = 0.76, fAxle = 1.32, rAxle = -1.32,
         windZ0 = 1.08, windZ1 = 0.50, rearGZ0 = -1.15, rearGZ1 = -1.78,
-        yBelt = 0.88, yRoof = 1.54, cabW = 1.48, cabTopW = 1.24, roofRack = false, suvClear = 0
+        yBelt = 0.88, yRoof = 1.54, cabW = 1.48, cabTopW = 1.24, roofRack = false, suvClear = 0, sportSedan = false
       } = spec;
 
-      const paintOpts = { rough: 0.18, metal: 0.42, tintSlot: tintPaint ? 1.0 : 0.0 };
+      const paintOpts = { rough: 0.15, metal: 0.45, tintSlot: tintPaint ? 1.0 : 0.0 };
       mb.addExtrudedCarBody(sections, staticCol, paintOpts);
 
-      // Recessed Dark Underbody + Wheel Arch Wells
+      // Recessed Dark Underbody + Aero Side Skirts + Wheel Arch Wells
       const fZ = sections[0].z, rZ = sections[sections.length - 1].z;
       const midZ = (fZ + rZ) * 0.5, totalL = fZ - rZ;
       mb.addBox(0, wheelRad * 0.7 + suvClear, midZ, cabW * 0.92, 0.12, totalL * 0.92, [0.05, 0.06, 0.07], darkTrim);
       [-1, 1].forEach(sx => {
+        mb.addBox(sx * (cabW * 0.49), wheelRad * 0.78 + suvClear * 0.5, (fAxle + rAxle) * 0.5, 0.08, 0.11, (fAxle - rAxle) - wheelRad * 2.4, [0.08, 0.09, 0.11], darkTrim);
         [fAxle, rAxle].forEach(az => {
           mb.addBox(sx * (wheelX - 0.10), wheelRad + 0.06 + suvClear * 0.5, az, 0.26, wheelRad * 1.45, wheelRad * 2.35, [0.02, 0.02, 0.03], { aoTop: 0.08, aoBot: 0.05, rough: 0.96 });
         });
+      });
+
+      // Sculpted Dual Hood Character Creases (eliminates plain flat hood!)
+      [-cabW * 0.24, cabW * 0.24].forEach(hx => {
+        mb.addBox(hx, yBelt * 0.96, (fZ + windZ0) * 0.5, 0.06, 0.032, (fZ - windZ0) * 0.82, staticCol, paintOpts);
       });
 
       // Realistic Raked Front Windshield + Sloped Rear Glass + Dark B/C Pillars + Side Windows!
@@ -357,7 +376,7 @@ window.ANGKOT = (() => {
         [-wTopW * 0.5, yRoof - 0.04, rearGZ0], [wTopW * 0.5, yRoof - 0.04, rearGZ0],
         [0, 0.52, -0.85], [[0,0],[1,0],[1,1],[0,1]], [0.16, 0.24, 0.32], glass
       );
-      // Side greenhouse windows (angled inward slightly to match car tumblehome!)
+      // Side greenhouse windows + Chrome Window Beltline + Door Crease Seams + Chrome Handles + Fender Turn Vent!
       [-1, 1].forEach(side => {
         const xb = side * (cabW * 0.5 + 0.01);
         const xt = side * (cabTopW * 0.5 + 0.01);
@@ -367,21 +386,54 @@ window.ANGKOT = (() => {
         } else {
           mb.addQuad([xb, yBelt, windZ0 - 0.12], [xb, yBelt, rearGZ0 - 0.25], [xt, yRoof - 0.05, rearGZ0], [xt, yRoof - 0.05, windZ1], nSide, [[0,0],[1,0],[1,1],[0,1]], [0.15,0.24,0.32], glass);
         }
-        // Gloss Black Side Mirrors & Window Pillar Divider
-        mb.addBox(side * (cabW * 0.54 + 0.06), yBelt + 0.07, windZ0 - 0.22, 0.15, 0.10, 0.09, [0.10, 0.11, 0.14], { rough: 0.25 });
-        mb.addBox(side * ((cabW + cabTopW) * 0.25 + 0.015), (yBelt + yRoof) * 0.5 - 0.01, (windZ1 + rearGZ0) * 0.52, 0.04, yRoof - yBelt - 0.08, 0.11, [0.06, 0.07, 0.08], darkTrim);
+        // Chrome Lower Beltline Window Molding + Upper Window Arch Trim
+        mb.addBox(xb, yBelt + 0.01, (windZ0 + rearGZ0) * 0.5 - 0.10, 0.025, 0.032, (windZ0 - rearGZ0) + 0.15, [0.92, 0.95, 0.99], chrome);
+        mb.addBox(xt, yRoof - 0.04, (windZ1 + rearGZ0) * 0.5, 0.025, 0.026, (windZ1 - rearGZ0) + 0.08, [0.92, 0.95, 0.99], chrome);
+        // Gloss Two-Tone Side Mirrors w/ Indicator + Vertical B-Pillar & C-Pillar Dividers
+        mb.addBox(side * (cabW * 0.54 + 0.06), yBelt + 0.07, windZ0 - 0.22, 0.16, 0.10, 0.09, [0.10, 0.11, 0.14], { rough: 0.22 });
+        mb.addBox(side * (cabW * 0.54 + 0.12), yBelt + 0.07, windZ0 - 0.20, 0.03, 0.025, 0.07, [1.0, 0.65, 0.12], { matType: 5, emissive: 1.4 });
+        mb.addBox(side * ((cabW + cabTopW) * 0.25 + 0.015), (yBelt + yRoof) * 0.5 - 0.01, (windZ1 + rearGZ0) * 0.52, 0.04, yRoof - yBelt - 0.08, 0.12, [0.05, 0.06, 0.07], darkTrim);
+        // Front & Rear Chrome/Metallic Door Handles + Side Door Gap Seams & Lower Sill Chrome Strip!
+        mb.addBox(side * (cabW * 0.515), yBelt - 0.10, 0.10, 0.04, 0.038, 0.17, [0.92, 0.95, 0.99], chrome);
+        mb.addBox(side * (cabW * 0.515), yBelt - 0.10, -0.78, 0.04, 0.038, 0.17, [0.92, 0.95, 0.99], chrome);
+        mb.addBox(side * (cabW * 0.508), yBelt * 0.62, -0.18, 0.02, yBelt * 0.52, 0.018, [0.04, 0.04, 0.05], darkTrim);
+        mb.addBox(side * (cabW * 0.508), yBelt * 0.62, -1.04, 0.02, yBelt * 0.52, 0.018, [0.04, 0.04, 0.05], darkTrim);
+        mb.addBox(side * (cabW * 0.508), yBelt * 0.44, (fAxle + rAxle) * 0.5, 0.03, 0.045, (fAxle - rAxle) - wheelRad * 2.2, [0.12, 0.14, 0.16], { metal: 0.65, rough: 0.28 });
+        // Fender side vent garnish behind front wheel
+        mb.addBox(side * (cabW * 0.51), yBelt * 0.72, fAxle - wheelRad * 1.15, 0.025, 0.09, 0.14, [0.12, 0.13, 0.15], darkTrim);
+        mb.addBox(side * (cabW * 0.516), yBelt * 0.72, fAxle - wheelRad * 1.15, 0.025, 0.025, 0.11, [0.92, 0.95, 0.99], chrome);
       });
 
-      // Chrome Radiator Grille Slats + Front/Rear Bumpers + License Plate!
-      mb.addBox(0, yBelt * 0.56 + suvClear * 0.3, fZ + 0.01, cabW * 0.52, 0.22, 0.04, [0.04, 0.05, 0.06], darkTrim);
-      mb.addBox(0, yBelt * 0.62 + suvClear * 0.3, fZ + 0.025, cabW * 0.54, 0.035, 0.03, [0.95, 0.97, 1.0], chrome);
-      mb.addBox(0, yBelt * 0.52 + suvClear * 0.3, fZ + 0.025, cabW * 0.48, 0.025, 0.03, [0.95, 0.97, 1.0], chrome);
-      mb.addBox(0, yBelt * 0.36 + suvClear * 0.2, fZ + 0.03, cabW * 0.92, 0.14, 0.08, [0.10, 0.11, 0.13], darkTrim);
-      mb.addBox(0, yBelt * 0.34 + suvClear * 0.2, rZ - 0.03, cabW * 0.94, 0.16, 0.08, [0.10, 0.11, 0.13], darkTrim);
-      mb.addBox(0, yBelt * 0.36 + suvClear * 0.2, fZ + 0.065, 0.36, 0.09, 0.02, [0.12, 0.13, 0.15], { rough: 0.35 });
-      mb.addBox(0, yBelt * 0.38 + suvClear * 0.2, rZ - 0.065, 0.36, 0.09, 0.02, [0.12, 0.13, 0.15], { rough: 0.35 });
-      // Chrome Tailpipe
-      mb.addCylinder(-cabW * 0.32, 0.24 + suvClear * 0.3, rZ - 0.06, 0.04, 0.04, 0.14, 8, 'z', [0.95, 0.97, 1.0], chrome);
+      // Chrome Radiator Grille Mesh + Center Brand Emblem + Lower Aero Intake + Fog Lamps!
+      mb.addBox(0, yBelt * 0.56 + suvClear * 0.3, fZ + 0.01, cabW * 0.54, 0.24, 0.04, [0.04, 0.05, 0.06], darkTrim);
+      mb.addBox(0, yBelt * 0.64 + suvClear * 0.3, fZ + 0.026, cabW * 0.56, 0.038, 0.03, [0.95, 0.97, 1.0], chrome);
+      mb.addBox(0, yBelt * 0.55 + suvClear * 0.3, fZ + 0.026, cabW * 0.48, 0.026, 0.03, [0.95, 0.97, 1.0], chrome);
+      mb.addBox(0, yBelt * 0.46 + suvClear * 0.3, fZ + 0.026, cabW * 0.44, 0.024, 0.03, [0.95, 0.97, 1.0], chrome);
+      mb.addCylinder(0, yBelt * 0.59 + suvClear * 0.3, fZ + 0.038, 0.055, 0.055, 0.02, 10, 'z', [0.98, 0.99, 1.0], chrome); // OEM Emblem badge
+
+      // Sculpted Lower Bumpers + Black Splitter Lip + Corner Fog Lamp Housings
+      mb.addBox(0, yBelt * 0.34 + suvClear * 0.2, fZ + 0.03, cabW * 0.94, 0.15, 0.08, [0.08, 0.09, 0.11], darkTrim);
+      mb.addBox(0, yBelt * 0.25 + suvClear * 0.2, fZ + 0.045, cabW * 0.95, 0.04, 0.11, [0.05, 0.06, 0.07], darkTrim);
+      mb.addBox(-cabW * 0.36, yBelt * 0.38 + suvClear * 0.2, fZ + 0.045, 0.16, 0.08, 0.03, [0.98, 0.94, 0.78], { matType: 5, emissive: 2.0 });
+      mb.addBox( cabW * 0.36, yBelt * 0.38 + suvClear * 0.2, fZ + 0.045, 0.16, 0.08, 0.03, [0.98, 0.94, 0.78], { matType: 5, emissive: 2.0 });
+
+      mb.addBox(0, yBelt * 0.34 + suvClear * 0.2, rZ - 0.03, cabW * 0.94, 0.18, 0.08, [0.08, 0.09, 0.11], darkTrim);
+      mb.addBox(0, yBelt * 0.36 + suvClear * 0.2, fZ + 0.065, 0.44, 0.12, 0.02, [0.10, 0.11, 0.13], { rough: 0.35 }); // Plate backing front
+      mb.addBox(0, yBelt * 0.38 + suvClear * 0.2, rZ - 0.065, 0.44, 0.12, 0.02, [0.10, 0.11, 0.13], { rough: 0.35 }); // Plate backing rear
+
+      // Rear Diffuser Fins + Twin Chrome Exhausts + Chrome Trunk Trim Bar + Sport Trunk Lip Spoiler!
+      mb.addBox(0, 0.25 + suvClear * 0.2, rZ - 0.05, cabW * 0.56, 0.10, 0.05, [0.06, 0.07, 0.09], darkTrim);
+      mb.addCylinder(-cabW * 0.34, 0.25 + suvClear * 0.25, rZ - 0.065, 0.044, 0.044, 0.15, 8, 'z', [0.96, 0.98, 1.0], chrome);
+      mb.addCylinder( cabW * 0.34, 0.25 + suvClear * 0.25, rZ - 0.065, 0.044, 0.044, 0.15, 8, 'z', [0.96, 0.98, 1.0], chrome);
+      mb.addBox(0, yBelt * 0.80 + suvClear * 0.2, rZ - 0.015, cabW * 0.56, 0.032, 0.03, [0.94, 0.96, 1.0], chrome);
+      if (sportSedan) {
+        mb.addBox(0, yBelt + 0.06, rZ + 0.08, cabW * 0.78, 0.035, 0.14, [0.08, 0.09, 0.11], darkTrim);
+        mb.addBox(-cabW * 0.28, yBelt + 0.03, rZ + 0.08, 0.05, 0.05, 0.10, [0.08, 0.09, 0.11], darkTrim);
+        mb.addBox( cabW * 0.28, yBelt + 0.03, rZ + 0.08, 0.05, 0.05, 0.10, [0.08, 0.09, 0.11], darkTrim);
+        // Roofline shark-fin antenna + sunroof tinted panel
+        mb.addBox(0, yRoof + 0.008, (windZ1 + rearGZ0) * 0.35, cabTopW * 0.55, 0.018, 0.68, [0.05, 0.08, 0.11], glass);
+        mb.addBox(0, yRoof + 0.04, rearGZ0 + 0.18, 0.035, 0.07, 0.14, [0.10, 0.11, 0.14], darkTrim);
+      }
 
       if (roofRack) {
         mb.addBox(-cabTopW * 0.40, yRoof + 0.04, (windZ1 + rearGZ0) * 0.5, 0.05, 0.06, Math.abs(windZ1 - rearGZ0) * 0.85, [0.85, 0.87, 0.90], chrome);
@@ -393,12 +445,16 @@ window.ANGKOT = (() => {
         addDetailedWheel(mb, wx, wheelRad, wz, wheelRad, 0.19);
       });
 
-      // Headlights & Standard Running Taillights
+      // Headlights + LED DRLs + Multi-Cell Red & Amber Taillights
       const hlY = yBelt * 0.68 + suvClear * 0.25;
-      mb.addBox(-cabW * 0.36, hlY, fZ + 0.01, 0.26, 0.11, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 2.8 });
-      mb.addBox( cabW * 0.36, hlY, fZ + 0.01, 0.26, 0.11, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 2.8 });
-      mb.addBox(-cabW * 0.36, yBelt * 0.78 + suvClear * 0.2, rZ - 0.01, 0.26, 0.11, 0.04, [0.95, 0.08, 0.06], { matType: 5, emissive: 1.5 });
-      mb.addBox( cabW * 0.36, yBelt * 0.78 + suvClear * 0.2, rZ - 0.01, 0.26, 0.11, 0.04, [0.95, 0.08, 0.06], { matType: 5, emissive: 1.5 });
+      mb.addBox(-cabW * 0.36, hlY, fZ + 0.01, 0.28, 0.11, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 2.9 });
+      mb.addBox( cabW * 0.36, hlY, fZ + 0.01, 0.28, 0.11, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 2.9 });
+      mb.addBox(-cabW * 0.36, hlY - 0.065, fZ + 0.02, 0.26, 0.024, 0.03, [0.92, 0.98, 1.0], { matType: 5, emissive: 2.2 });
+      mb.addBox( cabW * 0.36, hlY - 0.065, fZ + 0.02, 0.26, 0.024, 0.03, [0.92, 0.98, 1.0], { matType: 5, emissive: 2.2 });
+      mb.addBox(-cabW * 0.36, yBelt * 0.78 + suvClear * 0.2, rZ - 0.01, 0.30, 0.11, 0.04, [0.95, 0.08, 0.06], { matType: 5, emissive: 1.6 });
+      mb.addBox( cabW * 0.36, yBelt * 0.78 + suvClear * 0.2, rZ - 0.01, 0.30, 0.11, 0.04, [0.95, 0.08, 0.06], { matType: 5, emissive: 1.6 });
+      mb.addBox(-cabW * 0.35, yBelt * 0.72 + suvClear * 0.2, rZ - 0.015, 0.12, 0.03, 0.03, [1.0, 0.62, 0.08], { matType: 5, emissive: 1.3 });
+      mb.addBox( cabW * 0.35, yBelt * 0.72 + suvClear * 0.2, rZ - 0.015, 0.12, 0.03, 0.03, [1.0, 0.62, 0.08], { matType: 5, emissive: 1.3 });
 
       return mb.build(gl);
     }
@@ -418,20 +474,20 @@ window.ANGKOT = (() => {
       yBelt: 0.96, yRoof: 1.61, cabW: 1.68, cabTopW: 1.36, roofRack: true
     });
 
-    // 2. Sedan / Taksi Jakarta (Civic / Vios style)
+    // 2. Sporty Detailed Sedan / Executive Taxi (Civic / Vios style — two-tone trims, chrome beltline, trunk lip & sunroof!)
     const sedan = makeSculptedCar({
       sections: [
-        { z:  2.18, yBot: 0.20, yBelt: 0.62, yTop: 0.68, wBot: 1.56, wBelt: 1.64, wTop: 1.46 },
-        { z:  1.86, yBot: 0.19, yBelt: 0.78, yTop: 0.84, wBot: 1.66, wBelt: 1.72, wTop: 1.56 },
-        { z:  1.02, yBot: 0.19, yBelt: 0.86, yTop: 0.90, wBot: 1.70, wBelt: 1.74, wTop: 1.58 },
-        { z:  0.34, yBot: 0.19, yBelt: 0.88, yTop: 1.42, wBot: 1.70, wBelt: 1.74, wTop: 1.34 },
-        { z: -0.96, yBot: 0.20, yBelt: 0.90, yTop: 1.40, wBot: 1.70, wBelt: 1.74, wTop: 1.32 },
-        { z: -1.56, yBot: 0.22, yBelt: 0.92, yTop: 0.98, wBot: 1.66, wBelt: 1.70, wTop: 1.48 },
-        { z: -2.14, yBot: 0.25, yBelt: 0.88, yTop: 0.94, wBot: 1.54, wBelt: 1.62, wTop: 1.44 }
+        { z:  2.20, yBot: 0.19, yBelt: 0.62, yTop: 0.68, wBot: 1.58, wBelt: 1.66, wTop: 1.48 },
+        { z:  1.86, yBot: 0.18, yBelt: 0.78, yTop: 0.84, wBot: 1.68, wBelt: 1.74, wTop: 1.58 },
+        { z:  1.02, yBot: 0.18, yBelt: 0.86, yTop: 0.90, wBot: 1.72, wBelt: 1.76, wTop: 1.60 },
+        { z:  0.32, yBot: 0.18, yBelt: 0.88, yTop: 1.41, wBot: 1.72, wBelt: 1.76, wTop: 1.34 },
+        { z: -0.96, yBot: 0.20, yBelt: 0.90, yTop: 1.39, wBot: 1.72, wBelt: 1.76, wTop: 1.32 },
+        { z: -1.56, yBot: 0.22, yBelt: 0.92, yTop: 0.98, wBot: 1.68, wBelt: 1.72, wTop: 1.48 },
+        { z: -2.14, yBot: 0.24, yBelt: 0.88, yTop: 0.94, wBot: 1.56, wBelt: 1.64, wTop: 1.44 }
       ],
-      wheelRad: 0.27, wheelX: 0.78, fAxle: 1.34, rAxle: -1.32,
-      windZ0: 1.02, windZ1: 0.34, rearGZ0: -0.96, rearGZ1: -1.56,
-      yBelt: 0.88, yRoof: 1.41, cabW: 1.70, cabTopW: 1.32
+      wheelRad: 0.27, wheelX: 0.79, fAxle: 1.34, rAxle: -1.32,
+      windZ0: 1.02, windZ1: 0.32, rearGZ0: -0.96, rearGZ1: -1.56,
+      yBelt: 0.88, yRoof: 1.40, cabW: 1.72, cabTopW: 1.32, sportSedan: true
     });
 
     // 3. SUV Gagah (Fortuner / Pajero style)
@@ -459,7 +515,7 @@ window.ANGKOT = (() => {
       ], [0.94, 0.95, 0.96], { rough: 0.32, metal: 0.25, tintSlot: 1.0 });
       // Cab Windshield & Side Windows
       mb.addQuad([-0.70, 1.08, 1.92], [0.70, 1.08, 1.92], [0.66, 1.68, 1.70], [-0.66, 1.68, 1.70], [0, 0.38, 0.92], [[0,0],[1,0],[1,1],[0,1]], [0.18,0.28,0.36], glass);
-      mb.addBox(0, 0.60, 0.40, 1.64, 0.50, 2.50, [0.16, 0.18, 0.22], { rough: 0.55, tintSlot: 1.0 }); // Cargo bed sides
+      mb.addBox(0, 0.60, -0.80, 1.64, 0.50, 2.52, [0.16, 0.18, 0.22], { rough: 0.55, tintSlot: 1.0 }); // Cargo bed sides
       mb.addBox(0, 0.92, -0.80, 1.56, 0.38, 2.38, [0.38, 0.28, 0.18], { rough: 0.78 }); // Wooden crates
       mb.addTarpSheet(0, 1.46, -0.82, 1.62, 2.40, 0.12, 4, 5, [0.06, 0.52, 0.32], 0.9); // Sun-backlit green cargo tarp!
       mb.addBox(0, 0.36, 2.08, 1.66, 0.14, 0.08, [0.10, 0.11, 0.13], darkTrim);
@@ -542,70 +598,109 @@ window.ANGKOT = (() => {
       return mb.build(gl);
     }
 
-    // 7. Realistic Indonesian Matic Scooter + Sculpted Rider (Ojol vs Warga + Pillion Option!)
+    // 7. Realistic Indonesian Matic Scooter + Sculpted Rider (Sporty Two-Tone Fairings, Visor, CVT, Coil Shock, Plates!)
     function makeRealisticScooter(isOjol = true, hasPassenger = false) {
       const mb = new MeshBuilder();
       const bodyTint = isOjol ? 0.0 : 1.0; // Warga motor uses uTint body paint!
-      const fairingCol = isOjol ? [0.16, 0.18, 0.22] : [0.92, 0.92, 0.94];
+      const fairingCol = isOjol ? [0.14, 0.16, 0.20] : [0.92, 0.94, 0.96];
+      const accentCol = isOjol ? [0.05, 0.68, 0.28] : [0.85, 0.16, 0.14];
       const jacketCol = isOjol ? [0.06, 0.62, 0.26] : [0.22, 0.26, 0.32];
       const helmetCol = isOjol ? [0.08, 0.72, 0.30] : [0.14, 0.16, 0.20];
 
-      // Detailed Alloy Front & Rear Scooter Wheels (radius = 0.24m)
+      // Detailed Alloy Front & Rear Scooter Wheels w/ Brake Rotor (radius = 0.24m)
       addDetailedWheel(mb, 0, 0.24,  0.62, 0.24, 0.095);
       addDetailedWheel(mb, 0, 0.24, -0.58, 0.24, 0.115);
 
-      // Front Suspension Chrome Forks + Curved Mudguard (Spakbor)
-      mb.addCylinder(-0.08, 0.44, 0.56, 0.024, 0.024, 0.46, 8, 'y', [0.95, 0.97, 1.0], chrome);
-      mb.addCylinder( 0.08, 0.44, 0.56, 0.024, 0.024, 0.46, 8, 'y', [0.95, 0.97, 1.0], chrome);
+      // Front Suspension Chrome Forks + Matte Lower Fork Sliders + Curved Spakbor + Two-Tone Mudguard Striping!
+      mb.addCylinder(-0.08, 0.44, 0.56, 0.023, 0.023, 0.46, 8, 'y', [0.95, 0.97, 1.0], chrome);
+      mb.addCylinder( 0.08, 0.44, 0.56, 0.023, 0.023, 0.46, 8, 'y', [0.95, 0.97, 1.0], chrome);
+      mb.addCylinder(-0.08, 0.32, 0.59, 0.030, 0.030, 0.22, 8, 'y', [0.12, 0.13, 0.15], darkTrim);
+      mb.addCylinder( 0.08, 0.32, 0.59, 0.030, 0.030, 0.22, 8, 'y', [0.12, 0.13, 0.15], darkTrim);
       mb.addExtrudedCarBody([
         { z: 0.78, yBot: 0.38, yBelt: 0.43, yTop: 0.46, wBot: 0.16, wBelt: 0.16, wTop: 0.12 },
         { z: 0.46, yBot: 0.44, yBelt: 0.49, yTop: 0.52, wBot: 0.16, wBelt: 0.16, wTop: 0.12 }
-      ], fairingCol, { rough: 0.24, metal: 0.35, tintSlot: bodyTint });
+      ], fairingCol, { rough: 0.20, metal: 0.38, tintSlot: bodyTint });
 
-      // Sculpted V-Nose Leg Shield + Step-Through Floorboard + Rear Tail Fairing!
+      // Sculpted V-Nose Leg Shield + Step-Through Floorboard + Layered Rear Side Panels!
       mb.addExtrudedCarBody([
         { z:  0.66, yBot: 0.48, yBelt: 0.72, yTop: 0.88, wBot: 0.22, wBelt: 0.38, wTop: 0.26 },
         { z:  0.34, yBot: 0.24, yBelt: 0.54, yTop: 0.94, wBot: 0.28, wBelt: 0.38, wTop: 0.28 },
         { z:  0.04, yBot: 0.20, yBelt: 0.32, yTop: 0.38, wBot: 0.36, wBelt: 0.38, wTop: 0.34 },
         { z: -0.22, yBot: 0.24, yBelt: 0.56, yTop: 0.72, wBot: 0.26, wBelt: 0.36, wTop: 0.30 },
         { z: -0.78, yBot: 0.44, yBelt: 0.66, yTop: 0.76, wBot: 0.20, wBelt: 0.32, wTop: 0.22 }
-      ], fairingCol, { rough: 0.22, metal: 0.38, tintSlot: bodyTint });
+      ], fairingCol, { rough: 0.20, metal: 0.40, tintSlot: bodyTint });
 
-      // Sculpted Contoured Seat (Jok Motor Matte Kulit) + Rear Chrome Grab Rail
+      // Matte Dark Inner Leg-Shield Apron, Rubber Step-Board Grip Strips & Sporty Side Graphic Decals!
+      mb.addBox(0, 0.58, 0.33, 0.28, 0.52, 0.08, [0.09, 0.10, 0.12], darkTrim);
+      [-0.10, 0.10].forEach(rx => {
+        mb.addBox(rx, 0.385, 0.04, 0.06, 0.015, 0.38, [0.06, 0.06, 0.08], darkTrim);
+        mb.addBox(rx * 1.9, 0.74, 0.52, 0.04, 0.18, 0.12, accentCol, { rough: 0.25 }); // Nose graphic stripe
+      });
+      [-1, 1].forEach(s => {
+        mb.addBox(s * 0.165, 0.62, -0.45, 0.025, 0.06, 0.48, accentCol, { rough: 0.24 }); // Rear body pinstripe
+        mb.addBox(s * 0.17, 0.59, -0.58, 0.022, 0.04, 0.16, [0.92, 0.95, 1.0], chrome); // 3D Emblem script
+      });
+
+      // Silver Cast Aluminum CVT Cover + Airbox (Left) & Anodized Gold Rear Coil Shock + Muffler w/ Carbon Heatshield (Right)!
+      mb.addBox(-0.155, 0.32, -0.34, 0.09, 0.15, 0.46, [0.76, 0.79, 0.84], chrome);
+      mb.addBox(-0.165, 0.42, -0.36, 0.08, 0.11, 0.28, [0.08, 0.09, 0.11], darkTrim);
+      mb.addCylinder(-0.13, 0.44, -0.55, 0.030, 0.030, 0.26, 8, 'y', [0.95, 0.72, 0.12], { metal: 0.85, rough: 0.22 }); // Gold shock
+      mb.addCylinder(0.16, 0.30, -0.46, 0.044, 0.040, 0.56, 10, 'z', [0.85, 0.88, 0.92], chrome); // Exhaust muffler
+      mb.addBox(0.195, 0.31, -0.48, 0.02, 0.075, 0.36, [0.09, 0.10, 0.12], darkTrim); // Carbon heatshield
+
+      // Sculpted Contoured Two-Texture Seat (Jok Motor Matte Kulit + Contrast Stitching Rim) + Rear Chrome Grab Rail
       mb.addExtrudedCarBody([
         { z: -0.02, yBot: 0.68, yBelt: 0.75, yTop: 0.78, wBot: 0.28, wBelt: 0.28, wTop: 0.22 },
         { z: -0.34, yBot: 0.70, yBelt: 0.77, yTop: 0.80, wBot: 0.30, wBelt: 0.30, wTop: 0.24 },
         { z: -0.70, yBot: 0.74, yBelt: 0.81, yTop: 0.84, wBot: 0.26, wBelt: 0.26, wTop: 0.20 }
-      ], [0.12, 0.12, 0.14], { rough: 0.75 });
+      ], [0.11, 0.11, 0.13], { rough: 0.72 });
       mb.addBox(0, 0.82, -0.78, 0.26, 0.04, 0.12, [0.92, 0.94, 0.98], chrome);
 
-      // Handlebar Cowl + Handlebars + Mirrors + Front Headlight + Rear Spakbor/Plate
-      mb.addBox(0, 0.98, 0.42, 0.56, 0.05, 0.08, [0.12, 0.13, 0.16], darkTrim);
-      mb.addBox(0, 1.01, 0.44, 0.22, 0.10, 0.14, fairingCol, { rough: 0.24, tintSlot: bodyTint });
-      mb.addBox(-0.24, 1.12, 0.40, 0.11, 0.07, 0.03, [0.10, 0.11, 0.13], darkTrim); // Left mirror
-      mb.addBox( 0.24, 1.12, 0.40, 0.11, 0.07, 0.03, [0.10, 0.11, 0.13], darkTrim); // Right mirror
-      mb.addBox(0, 0.76, 0.66, 0.16, 0.10, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 3.2 }); // LED Headlight
-      mb.addBox(0, 0.72, -0.79, 0.16, 0.07, 0.03, [0.98, 0.08, 0.06], { matType: 5, emissive: 1.8 }); // Taillight
-      mb.addBox(0, 0.48, -0.76, 0.14, 0.16, 0.04, [0.10, 0.11, 0.13], darkTrim); // Rear fender & plate
-      mb.addCylinder(0.16, 0.30, -0.46, 0.042, 0.038, 0.54, 10, 'z', [0.85, 0.88, 0.92], chrome); // Exhaust muffler
+      // Handlebar Cowl + Smoked Windscreen Visor + Digital Meter Display + Brake Levers + Dual Mirror Stalks!
+      mb.addBox(0, 0.98, 0.42, 0.58, 0.05, 0.08, [0.12, 0.13, 0.16], darkTrim);
+      mb.addBox(-0.24, 0.98, 0.42, 0.14, 0.042, 0.042, [0.06, 0.06, 0.08], darkTrim); // Left grip
+      mb.addBox( 0.24, 0.98, 0.42, 0.14, 0.042, 0.042, [0.06, 0.06, 0.08], darkTrim); // Right grip
+      mb.addBox(-0.23, 0.97, 0.46, 0.11, 0.014, 0.02, [0.92, 0.95, 0.99], chrome); // Brake lever L
+      mb.addBox( 0.23, 0.97, 0.46, 0.11, 0.014, 0.02, [0.92, 0.95, 0.99], chrome); // Brake lever R
+      mb.addBox(0, 1.01, 0.44, 0.23, 0.10, 0.14, fairingCol, { rough: 0.22, tintSlot: bodyTint });
+      mb.addBox(0, 1.045, 0.37, 0.12, 0.025, 0.07, [0.12, 0.72, 0.95], { matType: 5, emissive: 1.5 }); // Digital LCD speedo!
+      mb.addQuad([-0.10, 1.05, 0.48], [0.10, 1.05, 0.48], [0.08, 1.22, 0.36], [-0.08, 1.22, 0.36], [0, 0.5, 0.85], [[0,0],[1,0],[1,1],[0,1]], [0.05, 0.08, 0.11], glass); // Smoked visor!
+      mb.addCylinder(-0.20, 1.06, 0.41, 0.01, 0.01, 0.13, 6, 'y', [0.15, 0.16, 0.18], darkTrim);
+      mb.addCylinder( 0.20, 1.06, 0.41, 0.01, 0.01, 0.13, 6, 'y', [0.15, 0.16, 0.18], darkTrim);
+      mb.addBox(-0.24, 1.13, 0.40, 0.12, 0.075, 0.03, [0.10, 0.11, 0.13], darkTrim); // Left mirror
+      mb.addBox( 0.24, 1.13, 0.40, 0.12, 0.075, 0.03, [0.10, 0.11, 0.13], darkTrim); // Right mirror
+      // Bright Dual-Eye LED Headlight + Amber Blinkers + Clear LED Taillight + Rear Mudguard & Plate Bracket!
+      mb.addBox(-0.06, 0.77, 0.65, 0.09, 0.085, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 3.2 });
+      mb.addBox( 0.06, 0.77, 0.65, 0.09, 0.085, 0.04, [1.0, 0.97, 0.88], { matType: 5, emissive: 3.2 });
+      mb.addBox(-0.14, 0.74, 0.62, 0.05, 0.04, 0.03, [1.0, 0.62, 0.08], { matType: 5, emissive: 1.5 });
+      mb.addBox( 0.14, 0.74, 0.62, 0.05, 0.04, 0.03, [1.0, 0.62, 0.08], { matType: 5, emissive: 1.5 });
+      mb.addBox(0, 0.72, -0.79, 0.17, 0.075, 0.03, [0.98, 0.08, 0.06], { matType: 5, emissive: 1.8 }); // Taillight
+      mb.addBox(0, 0.48, -0.76, 0.18, 0.17, 0.04, [0.10, 0.11, 0.13], darkTrim); // Rear fender & plate bracket
 
       // Helper to add realistic sculpted rider/pillion on scooter!
-      function addRider(rz, rJacket, rHelmet, lean = 0.12) {
+      function addRider(rz, rJacket, rHelmet, addDeliveryBag = false) {
         // Legs bent cleanly onto scooter floorboards
         [-0.15, 0.15].forEach(lx => {
           mb.addBox(lx, 0.64, rz + 0.15, 0.10, 0.11, 0.34, [0.14, 0.16, 0.22], { rough: 0.78 }); // Thigh
           mb.addBox(lx, 0.47, rz + 0.29, 0.09, 0.32, 0.10, [0.14, 0.16, 0.22], { rough: 0.78 }); // Shin
           mb.addBox(lx, 0.34, rz + 0.34, 0.09, 0.06, 0.18, [0.12, 0.12, 0.14], { rough: 0.70 }); // Shoe
         });
-        // Sculpted Torso with shoulders & reflective strip!
+        // Sculpted Torso with shoulders & collar/jacket paneling!
         mb.addSculptedLoft(0, rz, [
           { y: 0.76, rx: 0.15, rz: 0.11, cz: -0.02, ao: 0.5 },
           { y: 0.96, rx: 0.17, rz: 0.12, cz:  0.02, ao: 0.8 },
           { y: 1.16, rx: 0.19, rz: 0.11, cz:  0.04, ao: 0.98 },
           { y: 1.24, rx: 0.08, rz: 0.07, cz:  0.04, ao: 0.92 }
-        ], 10, rJacket, { rough: 0.72 });
+        ], 10, rJacket, { rough: 0.70 });
         if (isOjol && rz > -0.25) {
-          mb.addBox(0, 1.02, rz - 0.08, 0.28, 0.06, 0.04, [0.85, 0.94, 0.82], { rough: 0.35 }); // High-vis back strip
+          mb.addBox(0, 1.02, rz - 0.08, 0.28, 0.06, 0.04, [0.85, 0.94, 0.82], { rough: 0.35 }); // High-vis Ojol back strip
+          mb.addBox(0, 0.98, rz + 0.12, 0.08, 0.34, 0.03, [0.04, 0.05, 0.06], darkTrim); // Front zipper panel
+        }
+        // Optional Ojol Thermal Delivery Backpack behind solo courier
+        if (addDeliveryBag) {
+          mb.addBox(0, 1.02, -0.48, 0.34, 0.34, 0.32, [0.06, 0.58, 0.25], { rough: 0.55 });
+          mb.addBox(0, 1.19, -0.48, 0.35, 0.04, 0.33, [0.12, 0.14, 0.16], darkTrim);
+          mb.addBox(0, 1.02, -0.645, 0.28, 0.045, 0.015, [0.88, 0.94, 0.98], { rough: 0.3 });
         }
         // Arms reaching to handlebars (or rider waist if pillion)
         if (rz > -0.25) {
@@ -618,22 +713,39 @@ window.ANGKOT = (() => {
             mb.addBox(side * 0.19, 0.96, rz + 0.12, 0.08, 0.26, 0.09, rJacket, { rough: 0.72 });
           });
         }
-        // Sculpted Rounded Helmet + Tinted Visor + Neck!
+        // Sculpted Sport Helmet + Visor + Racing Stripe + Rear Spoiler!
         mb.addCylinder(0, 1.25, rz + 0.04, 0.05, 0.05, 0.08, 8, 'y', [0.76, 0.58, 0.44], { rough: 0.65 });
         mb.addSculptedLoft(0, rz + 0.05, [
           { y: 1.25, rx: 0.12, rz: 0.13, ao: 0.55 },
           { y: 1.35, rx: 0.135, rz: 0.145, ao: 0.85 },
           { y: 1.44, rx: 0.115, rz: 0.125, ao: 0.98 },
           { y: 1.49, rx: 0.045, rz: 0.050, ao: 1.0 }
-        ], 12, rHelmet, { rough: 0.18, metal: 0.22 });
+        ], 12, rHelmet, { rough: 0.16, metal: 0.24 });
         mb.addBox(0, 1.35, rz + 0.165, 0.16, 0.075, 0.05, [0.06, 0.08, 0.12], glass); // Visor shield!
+        mb.addBox(0, 1.47, rz - 0.04, 0.06, 0.02, 0.11, [0.92, 0.94, 0.98], chrome); // Helmet top stripe/vent
+        mb.addBox(0, 1.40, rz - 0.09, 0.12, 0.04, 0.05, [0.10, 0.12, 0.14], darkTrim); // Helmet rear spoiler
       }
 
-      addRider(-0.10, jacketCol, helmetCol);
+      addRider(-0.10, jacketCol, helmetCol, isOjol && !hasPassenger);
       if (hasPassenger) {
-        addRider(-0.46, [0.22, 0.36, 0.58], [0.16, 0.18, 0.22]);
+        addRider(-0.46, [0.22, 0.36, 0.58], [0.16, 0.18, 0.22], false);
       }
 
+      return mb.build(gl);
+    }
+
+    // Separate UV-Mapped Front & Rear Indonesian License Plate Overlay Meshes ("semua kendaraan memakai plat no"!)
+    function makePlatePairMesh(fz, fy, rz, ry, row, w = 0.40, h = 0.115) {
+      const mb = new MeshBuilder();
+      const hw = w * 0.5, hh = h * 0.5;
+      const v0 = (row * 128 + 10) / 512, v1 = (row * 128 + 118) / 512;
+      const opts = { rough: 0.24, metal: 0.15, texId: 8 };
+      // Front Plate (+Z)
+      mb.addQuad([-hw, fy - hh, fz], [hw, fy - hh, fz], [hw, fy + hh, fz], [-hw, fy + hh, fz],
+        [0, 0, 1], [[0.02, v1], [0.98, v1], [0.98, v0], [0.02, v0]], [1, 1, 1], [0.92, 0.92, 1, 1], opts);
+      // Rear Plate (-Z)
+      mb.addQuad([hw, ry - hh, rz], [-hw, ry - hh, rz], [-hw, ry + hh, rz], [hw, ry + hh, rz],
+        [0, 0, -1], [[0.02, v1], [0.98, v1], [0.98, v0], [0.02, v0]], [1, 1, 1], [0.92, 0.92, 1, 1], opts);
       return mb.build(gl);
     }
 
@@ -660,6 +772,13 @@ window.ANGKOT = (() => {
       motorOjol: makeRealisticScooter(true, false),
       motorOjolBonceng: makeRealisticScooter(true, true),
       motorMatik: makeRealisticScooter(false, false),
+      plateCar: makePlatePairMesh(2.222, 0.35, -2.142, 0.36, 0, 0.44, 0.12),
+      plateSedan: makePlatePairMesh(2.282, 0.32, -2.222, 0.34, 0, 0.44, 0.12),
+      plateSUV: makePlatePairMesh(2.342, 0.42, -2.302, 0.44, 1, 0.44, 0.12),
+      platePickup: makePlatePairMesh(2.132, 0.36, -2.075, 0.44, 3, 0.44, 0.12),
+      plateJakAI: makePlatePairMesh(2.122, 0.44, -2.108, 0.44, 2, 0.44, 0.12),
+      plateBus: makePlatePairMesh(4.192, 0.42, -4.172, 0.54, 3, 0.54, 0.14),
+      plateMotor: makePlatePairMesh(0.668, 0.62, -0.785, 0.48, 1, 0.21, 0.105),
       brakeCar: makeBrakeGlow(1.62, 0.75, -2.08),
       brakeSUV: makeBrakeGlow(1.74, 0.86, -2.23),
       brakeBus: makeBrakeGlow(2.26, 0.82, -4.18),

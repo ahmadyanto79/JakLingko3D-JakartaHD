@@ -19,12 +19,14 @@ window.GAME = (() => {
     let liveryTex = window.TEX.createAngkotLivery(gl, liveryStyle);
     const warungTex = window.TEX.createWarungBannerTex(gl);
     const plateTex = window.TEX.createPlateTex(gl);
+    const aiPlateTex = window.TEX.createAIPlateTex(gl);
     const shadowTex = window.TEX.createContactShadowTex(gl);
     const ledBoard = window.TEX.createLedBoard(gl);
     const cityTex = {
       sky: window.TEX.createSkyscraperTex(gl),
       wall: window.TEX.createWallPlasterTex(gl),
       stone: window.TEX.createStoneTex(gl),
+      concrete: window.TEX.createConcreteTex(gl),
       genteng: window.TEX.createGentengTex(gl),
       sidewalk: window.TEX.createSidewalkTex(gl),
       wood: window.TEX.createWoodTex(gl),
@@ -132,6 +134,7 @@ window.GAME = (() => {
     let exhaustSpawnT = 0;
     let spraySpawnT = 0;
     let sprayAiSpawnT = 0;
+    let fountainSpawnT = 0;
     let blinkTimer = 0;
     let blinkOn = false;
     let toastTimer = 0;
@@ -241,6 +244,7 @@ window.GAME = (() => {
     function clearTrafficNearPos(px, pz) {
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
+        if (tv.elevated) continue;
         if (Math.hypot(tv.x - px, tv.z - pz) < 22.0) {
           tv.posAlong -= tv.dir * 30.0;
           if (tv.posAlong > 510) tv.posAlong = -510;
@@ -318,7 +322,8 @@ window.GAME = (() => {
             const z = horiz ? (gLine - dir * item.laneOffset) : item.posAlong;
             const baseSpeed = item.spec.isMotor ? 13.5 + (item.id % 4) * 1.1 : (item.type === 'busTJ' ? 10.2 : 12.0 + (item.id % 5) * 1.0);
             traffic.push({
-              id: item.id, type: item.type, x, z, yaw, horiz, gridIdx, dir,
+              id: item.id, type: item.type, x, y: 0, z, yaw, horiz, gridIdx, fixedCoord: gLine, dir,
+              elevated: false, deckY: 0.0,
               posAlong: item.posAlong, subLane: item.subLane, laneOffset: item.laneOffset,
               halfL: item.spec.halfL, halfW: item.spec.halfW, radius: item.spec.radius,
               isMotor: item.spec.isMotor,
@@ -332,6 +337,42 @@ window.GAME = (() => {
           }
         }
       }
+
+      // Add 28 Elevated Flyover Vehicles ("Jalan Layang") flowing cleanly across Concrete Viaduct Decks!
+      let elevId = 5000;
+      const elevPool = ['sedan', 'mpv', 'suv', 'jaklingkoAI', 'pickup', 'sedan', 'motorMatik'];
+      (city.flyovers || []).forEach((fv, fi) => {
+        const horiz = (fv.axis === 'ew');
+        const deckY = fv.deckY + 0.045;
+        for (const dir of [1, -1]) {
+          const yaw = horiz ? (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (dir > 0 ? 0 : Math.PI);
+          for (let lane = 0; lane < 2; lane++) {
+            const laneOffset = lane === 0 ? 1.65 : 3.85;
+            const count = lane === 0 ? 3 : 4;
+            for (let c = 0; c < count; c++) {
+              const type = (lane === 0 && c === 1) ? 'motorMatik' : elevPool[(elevId + c * 3 + fi) % elevPool.length];
+              const spec = vehicleSpec(type);
+              const posAlong = -420 + c * (840 / count) + (dir > 0 ? 28 : -28);
+              const x = horiz ? posAlong : (fv.fixedCoord + dir * laneOffset);
+              const z = horiz ? (fv.fixedCoord - dir * laneOffset) : posAlong;
+              const spd = spec.isMotor ? 15.8 : (13.6 + (c % 3) * 1.4);
+              traffic.push({
+                id: elevId++, type, x, y: deckY, z, yaw, horiz, gridIdx: -1, fixedCoord: fv.fixedCoord, dir,
+                elevated: true, deckY,
+                posAlong, subLane: lane, laneOffset,
+                halfL: spec.halfL, halfW: spec.halfW, radius: spec.radius,
+                isMotor: spec.isMotor,
+                tailX: spec.tailX, tailY: spec.tailY, tailZ: spec.tailZ, smokeScale: spec.smokeScale,
+                speed: spd,
+                baseSpeed: spd,
+                braking: false,
+                smokeCD: (elevId * 0.17) % 0.45,
+                paint: spec.isMotor ? MOTOR_PAINTS[elevId % MOTOR_PAINTS.length] : CAR_PAINTS[elevId % CAR_PAINTS.length]
+              });
+            }
+          }
+        }
+      });
     }
     initTraffic();
 
@@ -414,12 +455,8 @@ window.GAME = (() => {
       if (!keys[k]) {
         window.AUDIO.init();
         if (k === 'v') { camMode = (camMode + 1) % 4; updateCamLabel(); }
-        if (k === 'h') { car.headlights = !car.headlights; showToast(car.headlights ? 'Lampu Utama: NYALA' : 'Lampu Utama: MATI'); }
-        if (k === 'p' || k === 'e') { toggleDoor(); }
         if (k === 'z') { car.seinL = !car.seinL; car.seinR = false; }
         if (k === 'c') { car.seinR = !car.seinR; car.seinL = false; }
-        if (k === 't') { cycleTime(); }
-        if (k === 'r') { toggleModal('routeModal'); }
         if (k === 'm') { toggleModal('audioModal'); }
       }
       keys[k] = true;
@@ -450,11 +487,6 @@ window.GAME = (() => {
       }
     }, { passive: true });
 
-    function toggleDoor() {
-      car.doorOpen = !car.doorOpen;
-      window.AUDIO.playDoorSlide(car.doorOpen);
-    }
-
     function formatClock(h) {
       const h24 = ((h % 24) + 24) % 24;
       const hh = Math.floor(h24);
@@ -462,21 +494,10 @@ window.GAME = (() => {
       return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     }
 
-    function cycleTime() {
-      const h24 = ((clockHour % 24) + 24) % 24;
-      let target = 7.25;
-      if (h24 >= 5.0 && h24 < 10.0) target = 12.25;
-      else if (h24 >= 10.0 && h24 < 15.0) target = 16.5;
-      else if (h24 >= 15.0 && h24 < 18.5) target = 20.5;
-      else target = 7.25;
-      clockHour = target;
-      const name = renderer.getPeriodName(clockHour);
-      showToast(`Waktu Jakarta: ${name} (${formatClock(clockHour)})`);
-    }
-
     function updateCamLabel() {
       const names = ['Chase', 'Showcase', 'Kokpit', 'Orbit'];
-      document.getElementById('btnCam').textContent = `📷 ${names[camMode]}`;
+      const el = document.getElementById('btnCam');
+      if (el) el.textContent = `📷 ${names[camMode]}`;
     }
 
     function toggleModal(id) {
@@ -600,13 +621,12 @@ window.GAME = (() => {
     document.getElementById('btnStartGame').onclick = startDriving;
     const btnForceLand = document.getElementById('btnForceLandscape');
     if (btnForceLand) btnForceLand.onclick = () => { window.AUDIO.init(); lockLandscapeMode(); };
-    document.getElementById('btnBrowseRoutes').onclick = () => toggleModal('routeModal');
-    document.getElementById('btnRoutes').onclick = () => toggleModal('routeModal');
+    const btnBrowseRoutes = document.getElementById('btnBrowseRoutes');
+    if (btnBrowseRoutes) btnBrowseRoutes.onclick = () => toggleModal('routeModal');
+    const btnRoutesEl = document.getElementById('btnRoutes');
+    if (btnRoutesEl) btnRoutesEl.onclick = () => toggleModal('routeModal');
     document.getElementById('btnAudio').onclick = () => toggleModal('audioModal');
     document.getElementById('btnCam').onclick = () => { camMode = (camMode + 1) % 4; updateCamLabel(); };
-    document.getElementById('btnTime').onclick = cycleTime;
-    document.getElementById('btnDoor').onclick = () => { window.AUDIO.init(); toggleDoor(); };
-    document.getElementById('btnLights').onclick = () => { car.headlights = !car.headlights; };
     document.querySelectorAll('.close-modal').forEach(b => b.onclick = () => {
       document.querySelectorAll('.modal-panel').forEach(el => el.classList.remove('open'));
     });
@@ -836,10 +856,9 @@ window.GAME = (() => {
         wetness = Math.max(0.0, wetness - dt * sunDryRate); // Puddles ("becekan") linger then evaporate in sun!
       }
 
-      // Automatic Headlight Assist when Dusk/Malam or Hujan
-      const shouldLights = (curNight > 0.36 || rainLevel > 0.38);
-      if (shouldLights && !lastAutoLights) car.headlights = true;
-      lastAutoLights = shouldLights;
+      // 100% Automatic Headlights (ON at dusk/night or heavy rain, OFF in bright sunlit Jakarta day)
+      car.headlights = (curNight > 0.26 || rainLevel > 0.26);
+      lastAutoLights = car.headlights;
 
       // Windshield Wiper Sweep Animation
       if (rainLevel > 0.08) {
@@ -936,6 +955,7 @@ window.GAME = (() => {
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < traffic.length; i++) {
           const tv = traffic[i];
+          if (tv.elevated) continue;
           const dx = nextX - tv.x, dz = nextZ - tv.z;
           if (dx * dx + dz * dz > 36.0) continue;
           const fxT = Math.sin(tv.yaw), fzT = Math.cos(tv.yaw);
@@ -1011,9 +1031,9 @@ window.GAME = (() => {
       car.wheelSpin += (car.speed / 0.31) * dt;
       car.doorSlide = lerp(car.doorSlide, car.doorOpen ? 1.0 : 0.0, Math.min(1, dt * 6));
 
-      // Particle Helper: Exhaust Smoke (kind=0) + Wet-Road Tire Spray (kind=1)
+      // Particle Helper: Exhaust Smoke (kind=0), Wet Spray Mist (kind=1), Water Splash/Fountain Droplets (kind=2)
       function emitParticle(x, y, z, vx, vy, vz, maxLife, startSize, growSize, alpha, kind) {
-        if (exhaustParticles.length >= 380) exhaustParticles.shift();
+        if (exhaustParticles.length >= 620) exhaustParticles.shift();
         exhaustParticles.push({
           x, y, z, vx, vy, vz, life: 0, maxLife,
           size: startSize, startSize, growSize, age: 0, alpha, kind, seed: Math.random()
@@ -1041,33 +1061,89 @@ window.GAME = (() => {
         );
       }
 
-      // Player Wet Road & Puddle ("becekan") Tire Splashes
+      // Player Rainy All-4-Wheel Water Splashes ("ban muncrat-muncratan secara realistis")
       spraySpawnT -= dt;
-      if (wetness > 0.16 && Math.abs(car.speed) > 3.2 && spraySpawnT <= 0) {
-        spraySpawnT = 0.055;
+      if ((wetness > 0.10 || rainLevel > 0.12) && Math.abs(car.speed) > 2.2 && spraySpawnT <= 0) {
+        spraySpawnT = 0.042;
+        const wetStrength = Math.max(wetness, rainLevel * 0.9);
         const dirS = car.speed >= 0 ? -1 : 1;
-        const speedNorm = clamp(Math.abs(car.speed) / 14.0, 0.25, 1.0);
-        [-0.74, 0.74].forEach(wxOff => {
-          const sx = car.x + rightX * wxOff - fwdX * 1.38;
-          const sz = car.z + rightZ * wxOff - fwdZ * 1.38;
+        const speedNorm = clamp(Math.abs(car.speed) / 13.5, 0.28, 1.0);
+        const wheelOffsets = [[-0.74, 1.28], [0.74, 1.28], [-0.74, -1.28], [0.74, -1.28]];
+        for (let wi = 0; wi < wheelOffsets.length; wi++) {
+          const [wxOff, wzOff] = wheelOffsets[wi];
+          const sx = car.x + rightX * wxOff + fwdX * wzOff;
+          const sz = car.z + rightZ * wxOff + fwdZ * wzOff;
+          // 1. Frothy side/rear mist plume
           emitParticle(
-            sx, car.y + 0.15, sz,
-            fwdX * car.speed * dirS * 0.24 + rightX * Math.sign(wxOff) * 0.65 + (Math.random() - 0.5) * 0.5,
-            0.52 + speedNorm * 0.55 + Math.random() * 0.35,
-            fwdZ * car.speed * dirS * 0.24 + rightZ * Math.sign(wxOff) * 0.65 + (Math.random() - 0.5) * 0.5,
-            0.48,
-            0.22, 0.62, (0.24 + wetness * 0.28) * speedNorm, 1
+            sx, car.y + 0.13, sz,
+            fwdX * car.speed * dirS * 0.24 + rightX * Math.sign(wxOff) * (0.95 + Math.random() * 0.65),
+            0.55 + speedNorm * 0.75 + Math.random() * 0.45,
+            fwdZ * car.speed * dirS * 0.24 + rightZ * Math.sign(wxOff) * (0.95 + Math.random() * 0.65),
+            0.46, 0.20, 0.58, (0.28 + wetStrength * 0.32) * speedNorm, 1
           );
-        });
+          // 2. Crisp arcing water splash droplets kicking off treads
+          if (wi >= 2 || Math.random() > 0.45) {
+            emitParticle(
+              sx, car.y + 0.16, sz,
+              fwdX * car.speed * dirS * 0.18 + rightX * Math.sign(wxOff) * (1.2 + Math.random() * 0.9),
+              1.45 + speedNorm * 1.45 + Math.random() * 0.65,
+              fwdZ * car.speed * dirS * 0.18 + rightZ * Math.sign(wxOff) * (1.2 + Math.random() * 0.9),
+              0.38, 0.11, 0.08, (0.48 + wetStrength * 0.42) * speedNorm, 2
+            );
+          }
+        }
       }
 
-      // Nearby AI Vehicles Exhaust Smoke & Wet Tire Spray!
+      // Animated Bundaran HI Water Fountain ("air mancur animasi realistis"!)
+      fountainSpawnT -= dt;
+      if (city.fountainCenter && fountainSpawnT <= 0) {
+        const [fcx, fcz] = city.fountainCenter;
+        if (Math.hypot(camPos[0] - fcx, camPos[2] - fcz) < 220) {
+          fountainSpawnT = 0.038;
+          const pulseH = 1.0 + 0.38 * Math.sin(totalTime * 1.65);
+          // Inner Crown Vertical Surge Jets (r = 5.2m -> high arcing columns + froth)
+          for (let j = 0; j < 4; j++) {
+            const ang = (j / 4) * Math.PI * 2 + totalTime * 0.55;
+            const px = fcx + Math.cos(ang) * 5.2, pz = fcz + Math.sin(ang) * 5.2;
+            emitParticle(
+              px, 0.62, pz,
+              Math.cos(ang) * (0.8 + Math.random() * 0.7),
+              (5.8 + Math.random() * 1.6) * pulseH,
+              Math.sin(ang) * (0.8 + Math.random() * 0.7),
+              1.18, 0.24, 0.34, 0.78, 2
+            );
+          }
+          // Outer Dancing Perimeter Ring Arcing Inward toward Monumen Selamat Datang (r = 11.0m)
+          for (let j = 0; j < 4; j++) {
+            const ang = (j / 4) * Math.PI * 2 - totalTime * 0.42;
+            const px = fcx + Math.cos(ang) * 11.0, pz = fcz + Math.sin(ang) * 11.0;
+            emitParticle(
+              px, 0.62, pz,
+              -Math.cos(ang) * (2.6 + Math.random() * 0.6),
+              4.2 + Math.random() * 1.2,
+              -Math.sin(ang) * (2.6 + Math.random() * 0.6),
+              1.02, 0.20, 0.28, 0.72, 2
+            );
+          }
+          // Pool Base Shimmering Mist
+          const ma = Math.random() * Math.PI * 2;
+          const mr = 4.6 + Math.random() * 6.4;
+          emitParticle(
+            fcx + Math.cos(ma) * mr, 0.65, fcz + Math.sin(ma) * mr,
+            Math.cos(ma) * 0.5, 0.9 + Math.random() * 0.8, Math.sin(ma) * 0.5,
+            0.75, 0.45, 1.35, 0.30, 1
+          );
+        }
+      }
+
+      // Nearby AI Vehicles Exhaust Smoke & Realistic Tire Splashes (Ground AND Flyovers!)
       sprayAiSpawnT -= dt;
-      const emitAiSpray = sprayAiSpawnT <= 0 && wetness > 0.16;
-      if (emitAiSpray) sprayAiSpawnT = 0.11;
+      const wetAi = (wetness > 0.10 || rainLevel > 0.12);
+      const emitAiSpray = sprayAiSpawnT <= 0 && wetAi;
+      if (emitAiSpray) sprayAiSpawnT = 0.065;
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
-        if (Math.hypot(tv.x - camPos[0], tv.z - camPos[2]) > 56.0) continue;
+        if (Math.hypot(tv.x - camPos[0], tv.z - camPos[2]) > 74.0) continue;
         const fxT = Math.sin(tv.yaw), fzT = Math.cos(tv.yaw);
         const rxT = Math.cos(tv.yaw), rzT = -Math.sin(tv.yaw);
         tv.smokeCD -= dt;
@@ -1078,7 +1154,7 @@ window.GAME = (() => {
           const ez = tv.z + rzT * tv.tailX + fzT * tv.tailZ;
           const pushBack = moving ? (1.6 + tv.speed * 0.12) : 0.9;
           emitParticle(
-            ex, tv.tailY, ez,
+            ex, tv.deckY + tv.tailY, ez,
             -fxT * pushBack + (Math.random() - 0.5) * 0.35,
             0.34 + Math.random() * 0.28,
             -fzT * pushBack + (Math.random() - 0.5) * 0.35,
@@ -1088,15 +1164,24 @@ window.GAME = (() => {
             0
           );
         }
-        if (emitAiSpray && tv.speed > 4.2 && (tv.id % 2 === 0 || !tv.isMotor)) {
-          const wX = tv.x - fxT * tv.halfL * 0.72 + (Math.random() > 0.5 ? 1 : -1) * rxT * tv.halfW * 0.85;
-          const wZ = tv.z - fzT * tv.halfL * 0.72 + (Math.random() > 0.5 ? 1 : -1) * rzT * tv.halfW * 0.85;
+        if (emitAiSpray && tv.speed > 2.4) {
+          const wetS = Math.max(wetness, rainLevel * 0.9);
+          const sideSign = ((Math.floor(totalTime * 15) + tv.id) % 2 === 0) ? 1 : -1;
+          const wX = tv.x - fxT * tv.halfL * 0.68 + sideSign * rxT * tv.halfW * 0.85;
+          const wZ = tv.z - fzT * tv.halfL * 0.68 + sideSign * rzT * tv.halfW * 0.85;
           emitParticle(
-            wX, 0.14, wZ,
-            -fxT * tv.speed * 0.18 + (Math.random() - 0.5) * 0.6,
-            0.42 + Math.random() * 0.35,
-            -fzT * tv.speed * 0.18 + (Math.random() - 0.5) * 0.6,
-            0.42, 0.18, 0.48, 0.22 + wetness * 0.22, 1
+            wX, tv.deckY + 0.14, wZ,
+            -fxT * tv.speed * 0.20 + sideSign * rxT * 0.75 + (Math.random() - 0.5) * 0.4,
+            0.52 + Math.random() * 0.45,
+            -fzT * tv.speed * 0.20 + sideSign * rzT * 0.75 + (Math.random() - 0.5) * 0.4,
+            0.44, 0.18, 0.54, 0.26 + wetS * 0.28, 1
+          );
+          emitParticle(
+            wX, tv.deckY + 0.16, wZ,
+            -fxT * tv.speed * 0.14 + sideSign * rxT * (1.0 + Math.random() * 0.6),
+            1.35 + Math.random() * 1.1,
+            -fzT * tv.speed * 0.14 + sideSign * rzT * (1.0 + Math.random() * 0.6),
+            0.34, 0.10, 0.08, 0.44 + wetS * 0.36, 2
           );
         }
       }
@@ -1108,27 +1193,33 @@ window.GAME = (() => {
         p.age = p.life / p.maxLife;
         p.size = p.startSize + p.age * p.growSize;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-        p.vx *= 0.96; p.vz *= 0.96;
-        p.vy += dt * (p.kind === 0 ? 0.30 : -1.35);
-        if (p.y < 0.05) p.y = 0.05;
+        if (p.kind === 2) {
+          p.vx *= 0.99; p.vz *= 0.99;
+          p.vy -= dt * 9.8; // Ballistic gravity for crisp fountain arcs & splash droplets!
+          if (p.y < 0.04) { p.y = 0.04; p.vy = 0; p.vx *= 0.4; p.vz *= 0.4; }
+        } else {
+          p.vx *= 0.96; p.vz *= 0.96;
+          p.vy += dt * (p.kind === 0 ? 0.30 : -1.35);
+          if (p.y < 0.05) p.y = 0.05;
+        }
       }
 
-      // === AI TRAFFIC UPDATE (MACET vs LANCAR + ANTI-TEMBUS JUNCTION & BUMPER GUARD) ===
+      // === AI TRAFFIC UPDATE (GROUND + ELEVATED JALAN LAYANG + ANTI-TEMBUS JUNCTION & BUMPER GUARD) ===
       const laneBuckets = new Map();
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
-        const key = `${tv.horiz ? 1 : 0}_${tv.gridIdx}_${tv.dir}`;
+        const key = `${tv.elevated ? tv.deckY : 0}_${tv.horiz ? 1 : 0}_${tv.fixedCoord}_${tv.dir}`;
         let arr = laneBuckets.get(key);
         if (!arr) { arr = []; laneBuckets.set(key, arr); }
         arr.push(tv);
       }
 
-      // Quick helper: is any vehicle on perpendicular axis or player inside intersection box?
+      // Quick helper: is any street-level vehicle on perpendicular axis or player inside intersection box?
       function isIntersectionBlocked(inter, myHoriz) {
         if (Math.abs(car.x - inter.gx) < 11.2 && Math.abs(car.z - inter.gz) < 11.2) return true;
         for (let t = 0; t < traffic.length; t++) {
           const ov = traffic[t];
-          if (ov.horiz === myHoriz) continue;
+          if (ov.elevated || ov.horiz === myHoriz) continue;
           if (Math.abs(ov.x - inter.gx) < 11.2 && Math.abs(ov.z - inter.gz) < 11.2) return true;
         }
         return false;
@@ -1138,28 +1229,32 @@ window.GAME = (() => {
         const dir = arr[0].dir;
         const horiz = arr[0].horiz;
         const gridIdx = arr[0].gridIdx;
+        const gLine = arr[0].fixedCoord;
+        const isElevatedLane = arr[0].elevated;
         arr.sort((a, b) => (b.posAlong - a.posAlong) * dir);
 
         for (let i = 0; i < arr.length; i++) {
           const tv = arr[i];
           let targetSpd = tv.baseSpeed;
-          const congested = isRoadCongested(horiz, gridIdx, tv.posAlong);
+          const congested = !isElevatedLane && isRoadCongested(horiz, gridIdx, tv.posAlong);
 
           if (congested) {
             const wave = 0.35 + 0.65 * Math.max(0, Math.sin(totalTime * 0.65 + gridIdx * 1.9 + tv.posAlong * 0.025));
             targetSpd = tv.isMotor ? (3.5 + wave * 5.2) : (1.2 + wave * 4.4);
           }
 
-          // 1. Check Traffic Signals AND Cross-Traffic Inside Intersection Box (No Intersection T-Bone Phasing!)
-          for (let k = 0; k < city.intersections.length; k++) {
-            const inter = city.intersections[k];
-            if ((horiz && inter.gz !== GRID[gridIdx]) || (!horiz && inter.gx !== GRID[gridIdx])) continue;
-            const interCoord = horiz ? inter.gx : inter.gz;
-            const distToCenter = (interCoord - tv.posAlong) * dir;
-            if (distToCenter > 10.6 && distToCenter < 25.0) {
-              const sig = getIntersectionSignal(inter, horiz);
-              if (sig !== 'green' || isIntersectionBlocked(inter, horiz)) {
-                targetSpd = 0.0;
+          // 1. Ground street signals (Elevated viaduct lanes flow freely without stoplights!)
+          if (!isElevatedLane) {
+            for (let k = 0; k < city.intersections.length; k++) {
+              const inter = city.intersections[k];
+              if ((horiz && inter.gz !== gLine) || (!horiz && inter.gx !== gLine)) continue;
+              const interCoord = horiz ? inter.gx : inter.gz;
+              const distToCenter = (interCoord - tv.posAlong) * dir;
+              if (distToCenter > 10.6 && distToCenter < 25.0) {
+                const sig = getIntersectionSignal(inter, horiz);
+                if (sig !== 'green' || isIntersectionBlocked(inter, horiz)) {
+                  targetSpd = 0.0;
+                }
               }
             }
           }
@@ -1182,13 +1277,15 @@ window.GAME = (() => {
             }
           }
 
-          // 3. Yield to Player Angkot anywhere ahead in forward envelope
-          const dxP = car.x - tv.x, dzP = car.z - tv.z;
-          const distP = Math.hypot(dxP, dzP);
-          const fvx = Math.sin(tv.yaw), fvz = Math.cos(tv.yaw);
-          const aheadP = dxP * fvx + dzP * fvz;
-          if (distP < 16.0 && aheadP > 0.5 && aheadP < tv.halfL + 7.5 && Math.abs(dxP * (-fvz) + dzP * fvx) < (tv.halfW + 1.45)) {
-            targetSpd = 0.0;
+          // 3. Yield to ground-level Player Angkot if sharing street level
+          if (!isElevatedLane) {
+            const dxP = car.x - tv.x, dzP = car.z - tv.z;
+            const distP = Math.hypot(dxP, dzP);
+            const fvx = Math.sin(tv.yaw), fvz = Math.cos(tv.yaw);
+            const aheadP = dxP * fvx + dzP * fvz;
+            if (distP < 16.0 && aheadP > 0.5 && aheadP < tv.halfL + 7.5 && Math.abs(dxP * (-fvz) + dzP * fvx) < (tv.halfW + 1.45)) {
+              targetSpd = 0.0;
+            }
           }
 
           const wasBraking = targetSpd < tv.speed - 0.8 || targetSpd < 0.8;
@@ -1197,8 +1294,9 @@ window.GAME = (() => {
           tv.posAlong += dir * tv.speed * dt;
 
           // 4. Safe Off-Horizon Wrapping (never pop onto another vehicle or player!)
-          if (tv.posAlong * dir > 514) {
-            let tailPosDir = -514;
+          const maxSpan = isElevatedLane ? 488 : 514;
+          if (tv.posAlong * dir > maxSpan) {
+            let tailPosDir = -maxSpan;
             for (let j = 0; j < arr.length; j++) {
               if (j === i) continue;
               const ov = arr[j];
@@ -1206,21 +1304,20 @@ window.GAME = (() => {
                 tailPosDir = Math.min(tailPosDir, ov.posAlong * dir - (tv.halfL + ov.halfL + 8.0));
               }
             }
-            const gLineW = GRID[gridIdx];
-            const candPos = Math.min(-514, tailPosDir) * dir;
-            const candX = horiz ? candPos : (gLineW + dir * tv.laneOffset);
-            const candZ = horiz ? (gLineW - dir * tv.laneOffset) : candPos;
-            if (Math.hypot(candX - car.x, candZ - car.z) > 32.0) {
+            const candPos = Math.min(-maxSpan, tailPosDir) * dir;
+            const candX = horiz ? candPos : (gLine + dir * tv.laneOffset);
+            const candZ = horiz ? (gLine - dir * tv.laneOffset) : candPos;
+            if (isElevatedLane || Math.hypot(candX - car.x, candZ - car.z) > 32.0) {
               tv.posAlong = candPos;
             } else {
-              tv.posAlong = 514 * dir;
+              tv.posAlong = maxSpan * dir;
               tv.speed = 0;
             }
           }
 
-          const gLine = GRID[gridIdx];
           if (horiz) { tv.x = tv.posAlong; tv.z = gLine - dir * tv.laneOffset; }
           else       { tv.x = gLine + dir * tv.laneOffset; tv.z = tv.posAlong; }
+          tv.y = tv.deckY;
         }
       });
 
@@ -1370,10 +1467,18 @@ window.GAME = (() => {
                   stats.money += bonus;
                   car.doorOpen = false;
                   window.AUDIO.playDoorSlide(false);
-                  routeData = buildReturnRouteStops(routeData, activeRoute, !routeData.isReturn);
+                  if (routeData.isReturn) {
+                    const nextIdx = (activeRouteIdx + 1) % window.JAKLINGKO_ROUTES.length;
+                    activeRouteIdx = nextIdx;
+                    activeRoute = window.JAKLINGKO_ROUTES[nextIdx];
+                    routeData = buildRouteStops(activeRoute);
+                    showToast(`🎉 Trayek ${activeRoute.code} Otomatis! (+Rp 25.000)`, `Lanjut koridor berikutnya → ${routeData.stops[0].name}`);
+                  } else {
+                    routeData = buildReturnRouteStops(routeData, activeRoute, true);
+                    showToast(`🎉 Rit Pergi Tuntas (+Rp 25.000)!`, `Rit Pulang dibuka → Menuju ${routeData.stops[0].name}`);
+                  }
                   targetStopIdx = 0;
                   stopWaiters = populateWaitersForStops(routeData.stops, activeRouteIdx + stats.tripsCompleted * 5);
-                  showToast(`🎉 Trayek ${activeRoute.code} Tuntas (+Rp 25.000)!`, `Rit Pulang dibuka → Menuju ${routeData.stops[0].name}`);
                 } else {
                   targetStopIdx++;
                   car.doorOpen = false;
@@ -1484,8 +1589,10 @@ window.GAME = (() => {
       }
 
       const btnDoor = document.getElementById('btnDoor');
-      btnDoor.textContent = car.doorOpen ? '🚪 Buka' : '🚪 Tutup';
-      btnDoor.classList.toggle('active-pill', car.doorOpen);
+      if (btnDoor) {
+        btnDoor.textContent = car.doorOpen ? '🚪 Buka' : '🚪 Tutup';
+        btnDoor.classList.toggle('active-pill', car.doorOpen);
+      }
 
       const period = renderer.getPeriodName(clockHour);
       const tIcon = period === 'Malam' ? '🌙' : (period === 'Sore' ? '🌇' : (period === 'Pagi' ? '🌅' : '☀'));
@@ -1574,8 +1681,13 @@ window.GAME = (() => {
       const trans = [];
       const shadowCasters = [];
 
-      // 1. Base Roads + Spatially Culled City Block Chunks (Blazing Fast FPS!)
+      // 1. Base Roads, Textured Concrete Flyovers & Spatially Culled City Block Chunks
       opaque.push({ mesh: city.roadBaseMesh, model: null, tex: null });
+      if (city.concreteMesh) {
+        opaque.push({ mesh: city.concreteMesh, model: null, tex: cityTex.concrete });
+        shadowCasters.push({ mesh: city.concreteMesh, model: null });
+      }
+      if (city.flyoverRoadMesh) opaque.push({ mesh: city.flyoverRoadMesh, model: null, tex: null });
       for (let i = 0; i < city.chunks.length; i++) {
         const ch = city.chunks[i];
         const distCam = Math.hypot(ch.cx - camPos[0], ch.cz - camPos[2]);
@@ -1781,15 +1893,29 @@ window.GAME = (() => {
         });
       }
 
-      // 5. Realistic AI Traffic Vehicles + Red Brake Glows in Macet!
+      // 5. Realistic AI Traffic Vehicles (Ground & Elevated Flyovers) + Indonesian Plates + Red Brake Glows!
+      function getPlateMeshForType(type, isMotor) {
+        if (isMotor) return trafficMeshes.plateMotor;
+        if (type === 'sedan') return trafficMeshes.plateSedan;
+        if (type === 'suv') return trafficMeshes.plateSUV;
+        if (type === 'pickup') return trafficMeshes.platePickup;
+        if (type === 'jaklingkoAI') return trafficMeshes.plateJakAI;
+        if (type === 'busTJ') return trafficMeshes.plateBus;
+        return trafficMeshes.plateCar;
+      }
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
         const dCam = Math.hypot(tv.x - camPos[0], tv.z - camPos[2]);
         if (dCam > 475) continue;
-        const mT = mat4FromTRS(new Float32Array(16), tv.x, 0.0, tv.z, 0, tv.yaw, 0);
+        const mT = mat4FromTRS(new Float32Array(16), tv.x, tv.deckY, tv.z, 0, tv.yaw, 0);
         const mesh = trafficMeshes[tv.type];
         opaque.push({ mesh, model: mT, isVehicle: true, tint: tv.paint });
         if (dCam < 130) shadowCasters.push({ mesh, model: mT });
+
+        if (dCam < 170) {
+          const pMesh = getPlateMeshForType(tv.type, tv.isMotor);
+          if (pMesh) opaque.push({ mesh: pMesh, model: mT, tex: aiPlateTex, isVehicle: true });
+        }
 
         if (tv.braking) {
           const bMesh = tv.isMotor ? trafficMeshes.brakeMotor
@@ -1800,7 +1926,8 @@ window.GAME = (() => {
 
         if (dCam < 180) {
           const sScale = tv.type === 'busTJ' ? 1.65 : (tv.isMotor ? 0.42 : 0.95);
-          const mTS = mat4FromTRS(new Float32Array(16), tv.x, 0.004, tv.z, 0, tv.yaw, 0, sScale, 1, sScale * 1.12);
+          const sy = tv.deckY + (tv.elevated ? 0.050 : 0.004);
+          const mTS = mat4FromTRS(new Float32Array(16), tv.x, sy, tv.z, 0, tv.yaw, 0, sScale, 1, sScale * 1.12);
           trans.push({ mesh: angkotMeshes.contactQuad, model: mTS, tex: shadowTex, doubleSided: true });
         }
       }
@@ -1827,6 +1954,7 @@ window.GAME = (() => {
         drawCallsTransparent: trans,
         shadowCasters,
         particles: exhaustParticles,
+        grassMaskTex: city.grassMaskTex,
         headPosL, headPosR, headDir, headPower, cabinPos, cabinPower,
         focusTarget: [car.x, car.y, car.z]
       });
@@ -1834,8 +1962,24 @@ window.GAME = (() => {
       requestAnimationFrame(renderFrame);
     }
 
+    window.GAME.getDebugState = () => ({
+      clockHour,
+      period: renderer.getPeriodName(clockHour),
+      rainLevel,
+      wetness,
+      isRaining,
+      headlights: car.headlights,
+      doorOpen: car.doorOpen,
+      trafficCount: traffic.length,
+      elevatedTrafficCount: traffic.filter(v => v.elevated).length,
+      particlesCount: exhaustParticles.length,
+      carX: car.x,
+      carZ: car.z,
+      activeRouteCode: activeRoute?.code
+    });
+
     requestAnimationFrame(renderFrame);
   }
 
-  return { startApp };
+  return { startApp, getDebugState: () => null };
 })();

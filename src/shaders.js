@@ -503,8 +503,8 @@ void main() {
       float eps = 1.0 / 512.0;
       float lR = dot(texture(uTex, vUV + vec2(eps, 0.0)).rgb, vec3(0.33));
       float lU = dot(texture(uTex, vUV + vec2(0.0, eps)).rgb, vec3(0.33));
-      vec3 bVec = vec3((texLum - lR) * 1.6, (texLum - lU) * 1.6, 0.0);
-      N = normalize(N + bVec * 0.35);
+      vec3 bVec = vec3((texLum - lR) * 1.9, (texLum - lU) * 1.9, 0.0);
+      N = normalize(N + bVec * 0.42);
     }
   }
 
@@ -532,6 +532,22 @@ void main() {
         vec2 rip = calcRainRipples(wp, uTime) * uRain * mix(0.06, 0.32, wetPuddle) * (1.0 - smoothstep(45.0, 75.0, distCam));
         N = normalize(N + vec3(rip.x, 0.0, rip.y));
       }
+    }
+  } else if (abs(texId - 9.0) < 0.2) {
+    // Organic Multi-Layer Lawn & Tropical Turf Detail (replacing flat green terrain!)
+    vec2 wp = vWorldPos.xz;
+    float tuft = vnoise(wp * 6.5) * 0.55 + vnoise(wp * 19.0) * 0.30 + vnoise(wp * 48.0) * 0.15;
+    float patchN = fbm2(wp * 0.14);
+    float dryClover = smoothstep(0.56, 0.86, patchN);
+    vec3 lushGrass = mix(vec3(0.055, 0.145, 0.032), vec3(0.115, 0.255, 0.052), tuft);
+    vec3 warmGrass = mix(vec3(0.105, 0.195, 0.042), vec3(0.165, 0.275, 0.062), tuft);
+    albedo = mix(lushGrass, warmGrass, dryClover * 0.65);
+    localAO *= mix(0.68, 1.05, tuft);
+    N = normalize(N + vec3((tuft - 0.5) * 0.16, 0.0, (vnoise(wp * 21.0 + 4.7) - 0.5) * 0.16));
+    rough = clamp(0.88 - uWetness * 0.34, 0.42, 0.94);
+    if (uWetness > 0.02) {
+      albedo *= mix(1.0, 0.64, uWetness * 0.85);
+      waterSheen = uWetness * 0.24;
     }
   } else if (abs(texId - 2.0) < 0.2) {
     vec2 tileUV = fract(vWorldPos.xz * 1.4);
@@ -584,7 +600,7 @@ void main() {
   }
 
   // General wet road markings / sidewalks / vehicle wet sheen
-  if (uWetness > 0.02 && abs(matType) < 0.2 && N.y > 0.55 && abs(texId - 1.0) > 0.2) {
+  if (uWetness > 0.02 && abs(matType) < 0.2 && N.y > 0.55 && abs(texId - 1.0) > 0.2 && abs(texId - 9.0) > 0.2) {
     if (uIsVehicle > 0.5) {
       rough = mix(rough, 0.07, uWetness * 0.65);
       waterSheen = max(waterSheen, uWetness * 0.35);
@@ -597,7 +613,7 @@ void main() {
     }
   }
 
-  // === MATERIAL SPECIALIZATION: CHROME vs RUST vs TARP vs GLASS ===
+  // === MATERIAL SPECIALIZATION: CHROME vs RUST vs TARP vs GLASS vs ANIMATED FOUNTAIN WATER ===
   if (abs(matType - 1.0) < 0.2) {
     metal = 0.99;
     rough = 0.04;
@@ -626,10 +642,35 @@ void main() {
     rough = 0.035;
     metal = 0.15;
   } else if (abs(matType - 8.0) < 0.2) {
-    rough = 0.08;
-    metal = 0.18;
     float nGlowMask = smoothstep(0.10, 0.62, max(uNightFactor, uRain * 0.38));
+    vec3 wEnv = sampleEnv(reflect(-V, N), 0.06);
+    float isWarmWin = smoothstep(0.35, 0.85, vColor.r * vColor.g);
+    vec3 dayGlass = mix(albedo * 0.42, mix(vec3(0.03, 0.08, 0.14), wEnv, 0.65), isWarmWin * 0.85);
+    albedo = mix(dayGlass, albedo * 0.75, nGlowMask);
+    rough = mix(0.05, 0.12, nGlowMask);
+    metal = mix(0.68, 0.18, nGlowMask);
     nightEmit += pow(max(vColor * tintSrgb, vec3(0.001)), vec3(1.15)) * max(emissive, 1.8) * nGlowMask;
+  } else if (abs(matType - 9.0) < 0.2) {
+    // Bundaran HI Animated Rippling Pool Water + Underwater Night Lights
+    vec2 fp = vWorldPos.xz - vec2(110.0, 110.0);
+    float rad = length(fp);
+    vec2 radDir = rad > 0.01 ? (fp / rad) : vec2(1.0, 0.0);
+    float wave1 = sin(rad * 3.4 - uTime * 4.8);
+    float wave2 = cos(rad * 6.2 - uTime * 7.2 + sin(atan(fp.y, fp.x) * 6.0));
+    float jetRip = sin(length(fp - radDir * 10.5) * 8.0 - uTime * 6.5) * exp(-abs(rad - 10.5) * 0.55);
+    vec2 nOff = radDir * (wave1 * 0.14 + wave2 * 0.08 + jetRip * 0.16);
+    nOff += vec2(sin(fp.y * 2.5 + uTime * 3.1), cos(fp.x * 2.7 - uTime * 2.8)) * 0.06;
+    N = normalize(vec3(nOff.x, 1.0, nOff.y));
+    float foamRing = smoothstep(0.85, 0.22, abs(rad - 5.2)) * (0.45 + 0.55 * sin(uTime * 5.0 + atan(fp.y, fp.x) * 8.0))
+                   + smoothstep(0.95, 0.25, abs(rad - 11.0)) * (0.45 + 0.55 * cos(uTime * 4.5 + atan(fp.y, fp.x) * 10.0));
+    albedo = mix(vec3(0.018, 0.14, 0.175), vec3(0.32, 0.58, 0.62), clamp(foamRing * 0.65, 0.0, 0.85));
+    rough = 0.025;
+    metal = 0.10;
+    waterSheen = 1.65;
+    float uplight = exp(-abs(rad - 5.2) * 0.75) * 1.15 + exp(-abs(rad - 11.0) * 0.70) * 0.95;
+    float nPoolMask = 0.22 + 0.88 * smoothstep(0.10, 0.60, max(uNightFactor, uRain * 0.35));
+    vec3 poolLampCol = mix(vec3(0.12, 0.92, 1.0), vec3(1.0, 0.78, 0.28), 0.5 + 0.5 * sin(uTime * 1.1 + atan(fp.y, fp.x) * 3.0));
+    nightEmit += poolLampCol * uplight * nPoolMask;
   }
 
   if (abs(matType - 6.0) < 0.2) {
@@ -678,8 +719,15 @@ void main() {
   vec3 F_env = fresnelSchlick(NdotV, F0);
   vec3 kD_env = (1.0 - F_env) * (1.0 - metal);
 
-  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.2 : mix(0.24, 0.9, metal) + waterSheen);
-  vec3 ambient = (kD_env * albedo * hemi * 0.72 + envRefl * F_env * iblStrength) * localAO;
+  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.25 : mix(0.26, 0.92, metal) + waterSheen);
+  vec3 coatAdd = vec3(0.0);
+  if (uIsVehicle > 0.5 && abs(matType) < 0.2 && metal < 0.45 && rough < 0.55) {
+    float cNDF = DistributionGGX(N, H1, 0.065);
+    float cF = 0.045 + 0.955 * pow(clamp(1.0 - max(dot(H1, V), 0.0), 0.0001, 1.0), 5.0);
+    float cFresV = 0.045 + 0.955 * pow(clamp(1.0 - NdotV, 0.0001, 1.0), 5.0);
+    coatAdd = vec3(cNDF * cF * 0.22) * uSunColor * NdotL1 * shadow + sampleEnv(R, 0.05) * cFresV * 0.72;
+  }
+  vec3 ambient = (kD_env * albedo * hemi * 0.72 + envRefl * F_env * iblStrength + coatAdd) * localAO;
 
   vec3 tarpGlow = vec3(0.0);
   if (abs(matType - 3.0) < 0.2) {
@@ -999,11 +1047,18 @@ void main() {
   vec3 lit = (uSkyColor * 0.85 + uSunColor * 0.28 + vec3(0.06)) * (1.0 - 0.55 * uNightFactor);
   vec3 col;
   float alpha;
-  if (vKind > 0.5) {
+  if (vKind >= 1.5) {
+    // Crisp pressurized fountain water droplets & flying wheel splash drops
+    float radD = length(vUV);
+    float dropCore = smoothstep(0.88, 0.14, radD);
+    vec3 nightFnt = mix(vec3(0.18, 0.92, 1.0), vec3(1.0, 0.86, 0.42), fract(vSeed * 3.7)) * 0.85 * uNightFactor;
+    col = mix(vec3(0.74, 0.91, 1.0), vec3(0.98, 1.0, 1.0), dropCore) * (lit * 0.85 + vec3(0.32)) + nightFnt;
+    alpha = dropCore * vAlpha * (1.0 - vAge * 0.88);
+  } else if (vKind > 0.5) {
     // Tire water spray mist & bright droplets
-    float sparkle = smoothstep(0.68, 0.92, n2);
-    col = mix(vec3(0.72, 0.82, 0.92), vec3(0.92, 0.96, 1.0), sparkle) * (lit * 0.7 + vec3(0.32));
-    alpha = soft * (0.45 + 0.55 * wisp) * vAlpha * (1.0 - vAge);
+    float sparkle = smoothstep(0.66, 0.90, n2);
+    col = mix(vec3(0.74, 0.85, 0.95), vec3(0.95, 0.98, 1.0), sparkle) * (lit * 0.72 + vec3(0.34));
+    alpha = soft * (0.48 + 0.52 * wisp) * vAlpha * (1.0 - vAge);
   } else {
     // Vehicle exhaust puff: warmer dark charcoal-grey near pipe -> cooler light mist as it disperses
     vec3 denseCol = vec3(0.30, 0.31, 0.34);
@@ -1013,6 +1068,134 @@ void main() {
   }
   if (alpha < 0.008) discard;
   fragColor = vec4(col, alpha);
+}`,
+
+  // Instanced Wind-Swaying Realistic 3D Grass Blades across Parks, Yards & Landmarks
+  GRASS_VERT: `#version 300 es
+precision highp float;
+
+uniform mat4 uVP;
+uniform vec3 uCamPos;
+uniform vec3 uCamTarget;
+uniform float uTime;
+uniform sampler2D uGrassMask;
+uniform float uHasGrassMask;
+
+out float vHeight;
+out float vSeed;
+out float vDist;
+out vec3 vWorldPos;
+
+float hashG(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  const float CELL = 0.54;
+  const int DIM = 68;
+  int id = gl_InstanceID;
+  int gx = id % DIM;
+  int gz = id / DIM;
+
+  vec2 centerCell = floor(uCamTarget.xz / CELL);
+  vec2 cell = centerCell + vec2(float(gx - DIM / 2), float(gz - DIM / 2));
+
+  float r1 = hashG(cell);
+  float r2 = hashG(cell + vec2(17.3, 41.9));
+  float r3 = hashG(cell + vec2(53.1, 11.7));
+
+  vec2 clumpXZ = (cell + vec2(0.14 + r1 * 0.72, 0.14 + r2 * 0.72)) * CELL;
+  float distCam = length(clumpXZ - uCamPos.xz);
+  vec2 mUV = (clumpXZ + 460.0) / 920.0;
+  float mask = (uHasGrassMask > 0.5) ? texture(uGrassMask, clamp(mUV, 0.001, 0.999)).r : 0.0;
+
+  if (mask < 0.5 || mUV.x <= 0.0 || mUV.x >= 1.0 || mUV.y <= 0.0 || mUV.y >= 1.0 || distCam > 44.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vHeight = 0.0;
+    vSeed = 0.0;
+    vDist = 999.0;
+    vWorldPos = vec3(0.0);
+    return;
+  }
+
+  // 3 slender diverging blades per grass clump (18 vertices = 6 triangles)
+  int bladeIdx = gl_VertexID / 6;
+  int lv = gl_VertexID - bladeIdx * 6;
+  float side = (lv == 0 || lv == 2 || lv == 3) ? -1.0 : 1.0;
+  float tY   = (lv == 0 || lv == 1 || lv == 3) ? 0.0 : 1.0;
+  float fBlade = float(bladeIdx);
+
+  float bRand = fract(r3 * (1.7 + fBlade * 2.13) + r1 * 0.67);
+  vec2 bladeRoot = clumpXZ + vec2(cos(fBlade * 2.094 + r1 * 6.28), sin(fBlade * 2.094 + r1 * 6.28)) * (0.04 + 0.04 * r2);
+
+  float taper = mix(1.0, 0.08, tY);
+  float distFade = 1.0 - smoothstep(30.0, 44.0, distCam);
+  float bladeW = (0.020 + 0.014 * bRand) * taper;
+  float bladeH = (0.16 + 0.19 * fract(r1 * 5.3 + fBlade * 0.37 + r2)) * distFade;
+
+  float yaw = r3 * 3.14159 + fBlade * 1.0472;
+  vec2 latXZ = vec2(cos(yaw), sin(yaw));
+  vec2 leanDir = vec2(-latXZ.y, latXZ.x);
+
+  // Natural splay + multi-frequency wind gust swaying tips cleanly
+  float splay = (0.045 + 0.045 * bRand) * (tY * tY);
+  float gust1 = sin(uTime * 2.40 + bladeRoot.x * 0.25 + bladeRoot.y * 0.19 + bRand * 1.5);
+  float gust2 = cos(uTime * 4.30 - bladeRoot.x * 0.52 + bladeRoot.y * 0.56);
+  vec2 windXZ = vec2(0.11, 0.075) * (gust1 * 0.72 + gust2 * 0.28) * bladeH * 2.6 * (tY * tY);
+  vec2 bendXZ = leanDir * splay + windXZ;
+
+  vec3 wp = vec3(
+    bladeRoot.x + latXZ.x * side * bladeW + bendXZ.x,
+    0.174 + tY * bladeH - dot(bendXZ, bendXZ) * 0.15,
+    bladeRoot.y + latXZ.y * side * bladeW + bendXZ.y
+  );
+
+  vHeight = tY;
+  vSeed = bRand;
+  vDist = distCam;
+  vWorldPos = wp;
+  gl_Position = uVP * vec4(wp, 1.0);
+}`,
+
+  GRASS_FRAG: `#version 300 es
+precision highp float;
+
+in float vHeight;
+in float vSeed;
+in float vDist;
+in vec3 vWorldPos;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyColor;
+uniform vec3 uGroundColor;
+uniform float uNightFactor;
+uniform float uWetness;
+
+out vec4 fragColor;
+
+void main() {
+  if (vDist > 44.0) discard;
+
+  vec3 rootCol = mix(vec3(0.028, 0.078, 0.018), vec3(0.048, 0.105, 0.024), vSeed);
+  vec3 tipCol  = mix(vec3(0.095, 0.245, 0.048), vec3(0.185, 0.305, 0.062), fract(vSeed * 4.3));
+  vec3 albedo = mix(rootCol, tipCol, smoothstep(0.0, 1.0, vHeight));
+  albedo *= mix(1.0, 0.65, uWetness * 0.85);
+
+  float rootAO = mix(0.24, 1.0, smoothstep(0.0, 0.58, vHeight));
+  vec3 N = normalize(vec3(0.16 * sin(vSeed * 12.0), 0.92, 0.16 * cos(vSeed * 12.0)));
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(uCamPos - vWorldPos);
+
+  float diff = clamp(dot(N, L) * 0.55 + 0.45, 0.0, 1.0);
+  float sss = pow(clamp(dot(V, -L), 0.0, 1.0), 2.5) * vHeight * (1.0 - uNightFactor * 0.75);
+  vec3 amb = mix(uGroundColor, uSkyColor, 0.42 + 0.48 * vHeight) * 0.78;
+  vec3 col = (albedo * (amb + uSunColor * diff * 0.55) + vec3(0.26, 0.38, 0.07) * sss * uSunColor * 0.42) * rootAO;
+
+  fragColor = vec4(col, 1.0);
 }`,
 
   QUAD_VERT: `#version 300 es
@@ -1165,9 +1348,9 @@ void main() {
   vec2 offsets[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
   for (int i = 0; i < 4; i++) {
     vec3 s = texture(uSceneTex, clamp(vUV + offsets[i] * bPx, 0.001, 0.999)).rgb;
-    bloom += max(s - vec3(1.22), vec3(0.0)) * 0.28;
+    bloom += max(s - vec3(1.18), vec3(0.0)) * 0.30;
   }
-  vec3 bloomAdd = bloom * 0.20;
+  vec3 bloomAdd = bloom * 0.22;
   hdrC += bloomAdd;
 
   // Fast single-pow FXAA edge smoothing ("tetap mateng di HD, tidak pecah")
@@ -1195,7 +1378,7 @@ void main() {
   vec3 mapped = acesToneMap(hdrOut * uExposure);
   vec3 outCol = pow(max(mapped, vec3(0.0001)), vec3(1.0 / 2.2));
   float outLum = dot(outCol, vec3(0.299, 0.587, 0.114));
-  outCol = clamp(mix(vec3(outLum), outCol, 1.06), 0.0, 1.0);
+  outCol = clamp(mix(vec3(outLum), outCol, 1.09), 0.0, 1.0);
 
   vec2 vc = vUV * 2.0 - 1.0;
   float vig = 1.0 - dot(vc, vc) * 0.06;

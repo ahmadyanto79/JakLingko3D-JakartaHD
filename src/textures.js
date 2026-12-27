@@ -691,11 +691,106 @@ window.TEX = (() => {
     return createGLTex(gl, c, false);
   }
 
+  // 12. Weathered Precast Concrete Viaduct / Flyover Texture (512x512, repeatable)
+  function createConcreteTex(gl) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#a3a6aa';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle aggregate & weathering patches
+    for (let i = 0; i < 4200; i++) {
+      const dark = hash(i, 71) > 0.45;
+      ctx.fillStyle = dark ? 'rgba(55,58,64,0.12)' : 'rgba(235,238,242,0.10)';
+      ctx.fillRect(hash(i, 72) * 512, hash(i, 73) * 512, 2 + hash(i, 74) * 5, 2 + hash(i, 75) * 4);
+    }
+
+    // Cast segmental concrete seams + tie-rod anchor pockets
+    ctx.strokeStyle = 'rgba(42,46,52,0.34)';
+    ctx.lineWidth = 3;
+    for (let y = 0; y < 512; y += 128) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+    }
+    for (let x = 0; x < 512; x += 256) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(40,44,50,0.42)';
+    for (let y = 32; y < 512; y += 64) {
+      for (let x = 64; x < 512; x += 128) {
+        ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Tropical rain drip stains down vertical faces
+    for (let x = 18; x < 512; x += 38) {
+      const g = ctx.createLinearGradient(x, 0, x, 190);
+      g.addColorStop(0, 'rgba(32,36,42,0.18)');
+      g.addColorStop(1, 'rgba(32,36,42,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, 6 + hash(x, 79) * 10, 190);
+    }
+    return createGLTex(gl, c, true);
+  }
+
+  // 13. Lush Multi-Tone Indonesian Park Grass Texture (512x512, repeatable)
+  function createGrassTex(gl) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#3c6e26';
+    ctx.fillRect(0, 0, 512, 512);
+
+    for (let i = 0; i < 6500; i++) {
+      const t = hash(i, 81);
+      ctx.fillStyle = t > 0.65 ? 'rgba(130, 185, 68, 0.28)' : (t > 0.3 ? 'rgba(44, 88, 22, 0.32)' : 'rgba(92, 68, 34, 0.16)');
+      ctx.fillRect(hash(i, 82) * 512, hash(i, 83) * 512, 2 + hash(i, 84) * 3, 4 + hash(i, 85) * 6);
+    }
+    return createGLTex(gl, c, true);
+  }
+
+  // 14. Indonesian Vehicle License Plate Atlas (512x512: 4 crisp authentic plates for AI Traffic & Motors)
+  function createAIPlateTex(gl) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+
+    const plates = [
+      { bg: '#11161d', fg: '#f8fafc', brd: '#e2e8f0', num: 'B 1942 PJA', exp: '08 • 29' }, // Row 0: Private Sedan/MPV
+      { bg: '#0f172a', fg: '#ffffff', brd: '#cbd5e1', num: 'B 2714 KZX', exp: '11 • 28' }, // Row 1: SUV / Private Motor
+      { bg: '#eab308', fg: '#111827', brd: '#1e293b', num: 'B 7418 JKT', exp: '05 • 29' }, // Row 2: Angkot / JakLingko
+      { bg: '#facc15', fg: '#0f172a', brd: '#111827', num: 'B 4902 TJP', exp: '03 • 30' }  // Row 3: Bus / PickupNiaga
+    ];
+
+    plates.forEach((p, r) => {
+      const y0 = r * 128;
+      ctx.fillStyle = p.bg;
+      ctx.fillRect(0, y0, 512, 128);
+      ctx.strokeStyle = p.brd;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, y0 + 10, 492, 108);
+
+      // Authentic embossed bolt studs + subtle metallic sheen
+      ctx.fillStyle = 'rgba(180,190,205,0.65)';
+      ctx.beginPath(); ctx.arc(96, y0 + 28, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(416, y0 + 28, 5, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = p.fg;
+      ctx.font = '900 56px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.num, 256, y0 + 74);
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText(p.exp, 256, y0 + 104);
+    });
+
+    return createGLTex(gl, c, false);
+  }
+
   return {
     createSkyscraperTex, createWallPlasterTex, createGentengTex, createSidewalkTex,
-    createFoliageTex, createWoodTex, createStoneTex,
+    createFoliageTex, createWoodTex, createStoneTex, createConcreteTex, createGrassTex,
     createAngkotLivery, createLedBoard, updateLedBoard,
-    createWarungBannerTex, createPlateTex, createContactShadowTex,
+    createWarungBannerTex, createPlateTex, createAIPlateTex, createContactShadowTex,
     createFaceTex, createClothAtlasTex
   };
 })();

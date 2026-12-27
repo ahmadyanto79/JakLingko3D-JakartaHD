@@ -41,6 +41,7 @@ window.RENDERER = (() => {
     const shadowProg = createProgram(gl, S.SHADOW_VERT, S.SHADOW_FRAG);
     const skyProg    = createProgram(gl, S.SKY_VERT, S.SKY_FRAG);
     const pbrProg    = createProgram(gl, S.PBR_VERT, S.PBR_FRAG);
+    const grassProg  = createProgram(gl, S.GRASS_VERT, S.GRASS_FRAG);
     const rainProg   = createProgram(gl, S.RAIN_VERT, S.RAIN_FRAG);
     const splashProg = createProgram(gl, S.SPLASH_VERT, S.SPLASH_FRAG);
     const smokeProg  = createProgram(gl, S.SMOKE_VERT, S.SMOKE_FRAG);
@@ -54,6 +55,10 @@ window.RENDERER = (() => {
       'uCamPos', 'uSunDir', 'uTrueSunDir', 'uMoonDir', 'uSunColor', 'uFillDir', 'uFillColor', 'uSkyColor', 'uGroundColor',
       'uNightFactor', 'uRain', 'uWetness', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle',
       'uTint', 'uTint2', 'uSkinTint'
+    ]);
+    const uGrass  = getUniforms(gl, grassProg, [
+      'uVP', 'uCamPos', 'uCamTarget', 'uTime', 'uGrassMask', 'uHasGrassMask',
+      'uSunDir', 'uSunColor', 'uSkyColor', 'uGroundColor', 'uNightFactor', 'uWetness'
     ]);
     const uRain   = getUniforms(gl, rainProg, [
       'uVP', 'uCamPos', 'uCamTarget', 'uTime', 'uRain', 'uSkyColor', 'uSunColor', 'uNightFactor',
@@ -71,8 +76,8 @@ window.RENDERER = (() => {
 
     const emptyVAO = gl.createVertexArray();
 
-    // Instanced Exhaust Smoke & Wet Tire Splash Particle Buffer (up to 400 soft puffs)
-    const MAX_SMOKE = 400;
+    // Instanced Exhaust Smoke, Tire Splashes & Fountain Droplet Buffer (up to 640 soft puffs/droplets)
+    const MAX_SMOKE = 640;
     const smokeData = new Float32Array(MAX_SMOKE * 8);
     const smokeVAO = gl.createVertexArray();
     const smokeBuf = gl.createBuffer();
@@ -334,7 +339,7 @@ window.RENDERER = (() => {
     function render(scene) {
       const {
         time, camPos, camTarget, fov, timeIdx = 0, clockHour, rainLevel = 0, wetness = 0, qualitySSAO,
-        drawCallsOpaque, drawCallsTransparent, shadowCasters, particles = [],
+        drawCallsOpaque, drawCallsTransparent, shadowCasters, particles = [], grassMaskTex = null,
         headPosL, headPosR, headDir, headPower, cabinPos, cabinPower, focusTarget
       } = scene;
 
@@ -479,6 +484,30 @@ window.RENDERER = (() => {
         drawMesh(dc.mesh);
       }
       gl.enable(gl.CULL_FACE);
+
+      // Animated 3D Wind-Swaying Grass Blades (Parks, Monas, Bundaran HI, Housing Yards)
+      if (grassMaskTex) {
+        gl.disable(gl.CULL_FACE);
+        gl.bindVertexArray(emptyVAO);
+        gl.useProgram(grassProg);
+        gl.uniformMatrix4fv(uGrass.uVP, false, vp);
+        gl.uniform3fv(uGrass.uCamPos, camPos);
+        gl.uniform3fv(uGrass.uCamTarget, camTarget);
+        gl.uniform1f(uGrass.uTime, time);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, grassMaskTex);
+        gl.uniform1i(uGrass.uGrassMask, 0);
+        gl.uniform1f(uGrass.uHasGrassMask, 1.0);
+        gl.uniform3fv(uGrass.uSunDir, sunDir);
+        gl.uniform3fv(uGrass.uSunColor, tp.sunColor);
+        gl.uniform3fv(uGrass.uSkyColor, tp.skyAmbient);
+        gl.uniform3fv(uGrass.uGroundColor, tp.groundAmbient);
+        gl.uniform1f(uGrass.uNightFactor, tp.nightFactor);
+        gl.uniform1f(uGrass.uWetness, wetness);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, 4624);
+        gl.bindVertexArray(null);
+        gl.enable(gl.CULL_FACE);
+      }
 
       // Transparent / Ground Contact Shadows & Glass Pass
       gl.enable(gl.BLEND);
