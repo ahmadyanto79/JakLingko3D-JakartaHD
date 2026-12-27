@@ -124,9 +124,8 @@ window.GAME = (() => {
     // Automatic Time-of-Day (Pagi -> Siang -> Sore -> Malam) & Rain/Wetness Cycle
     let clockHour = 7.35;       // Begins at crisp 07:21 Pagi Jakarta
     let autoTime = true;
-    let weatherMode = 'auto';   // 'auto' | 'dry' | 'rain'
     let isRaining = false;
-    let rainPhaseTimer = 26.0;  // 26s sunny morning first, then tropical rain kicks in automatically!
+    let rainPhaseTimer = 11.0;  // 11s sunny morning first, then automatic Jakarta tropical rain kicks in!
     let rainLevel = 0.0;
     let wetness = 0.0;
     let wiperPhase = 0.0;
@@ -416,17 +415,6 @@ window.GAME = (() => {
       showToast(`Waktu Jakarta: ${name} (${formatClock(clockHour)})`);
     }
 
-    function toggleWeatherMode() {
-      if (weatherMode === 'auto') weatherMode = 'rain';
-      else if (weatherMode === 'rain') weatherMode = 'dry';
-      else weatherMode = 'auto';
-      const selW = document.getElementById('selWeather');
-      if (selW) selW.value = weatherMode;
-      if (weatherMode === 'rain') { isRaining = true; showToast('Cuaca: Hujan Deras'); }
-      else if (weatherMode === 'dry') { isRaining = false; showToast('Cuaca: Cerah Kering'); }
-      else { showToast('Cuaca: Otomatis (Hujan & Cerah)'); }
-    }
-
     function updateCamLabel() {
       const names = ['Chase', 'Showcase', 'Kokpit', 'Orbit'];
       document.getElementById('btnCam').textContent = `📷 ${names[camMode]}`;
@@ -471,9 +459,17 @@ window.GAME = (() => {
 
     function onResize() {
       const vp = getViewportSize();
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
-      canvas.width = Math.floor(vp.w * dpr);
-      canvas.height = Math.floor(vp.h * dpr);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      let rw = Math.floor(vp.w * dpr);
+      let rh = Math.floor(vp.h * dpr);
+      const maxSide = Math.max(rw, rh);
+      if (maxSide > 1920) {
+        const s = 1920 / maxSide;
+        rw = Math.floor(rw * s);
+        rh = Math.floor(rh * s);
+      }
+      canvas.width = rw;
+      canvas.height = rh;
       renderer.resize(canvas.width, canvas.height);
       checkOrientationGuard();
     }
@@ -550,8 +546,6 @@ window.GAME = (() => {
     document.getElementById('btnAudio').onclick = () => toggleModal('audioModal');
     document.getElementById('btnCam').onclick = () => { camMode = (camMode + 1) % 4; updateCamLabel(); };
     document.getElementById('btnTime').onclick = cycleTime;
-    const btnWeatherEl = document.getElementById('btnWeather');
-    if (btnWeatherEl) btnWeatherEl.onclick = toggleWeatherMode;
     document.getElementById('btnDoor').onclick = () => { window.AUDIO.init(); toggleDoor(); };
     document.getElementById('btnLights').onclick = () => { car.headlights = !car.headlights; };
     document.querySelectorAll('.close-modal').forEach(b => b.onclick = () => {
@@ -580,14 +574,6 @@ window.GAME = (() => {
       angkotMeshes = buildAngkotMeshes(gl, wearMode);
       disposeAngkotMeshes(gl, oldMeshes);
     };
-    const selWeather = document.getElementById('selWeather');
-    if (selWeather) {
-      selWeather.onchange = e => {
-        weatherMode = e.target.value;
-        if (weatherMode === 'rain') isRaining = true;
-        else if (weatherMode === 'dry') isRaining = false;
-      };
-    }
     const chkAutoTime = document.getElementById('chkAutoTime');
     if (chkAutoTime) chkAutoTime.onchange = e => { autoTime = e.target.checked; };
     document.getElementById('chkSSAO').onchange = e => {
@@ -770,19 +756,15 @@ window.GAME = (() => {
         clockHour = (clockHour + dt * speedHrPerSec) % 24.0;
       }
 
-      // 2. Automatic Weather Cycle (Cerah <-> Hujan Deras + Realistic Ground Wetness Drying)
-      if (weatherMode === 'auto') {
-        rainPhaseTimer -= dt;
-        if (rainPhaseTimer <= 0) {
-          isRaining = !isRaining;
-          rainPhaseTimer = isRaining ? (36.0 + Math.random() * 18.0) : (40.0 + Math.random() * 20.0);
-          if (gameStarted) {
-            showToast(isRaining ? '🌧 Hujan Turun di Jakarta!' : '🌤 Hujan Mulai Reda',
-              isRaining ? 'Waspada jalan basah & aktifkan wiper' : 'Aspal berangsur kering kembali');
-          }
+      // 2. Purely Automatic Weather Cycle (Cerah <-> Hujan Deras + Realistic Ground Wetness Drying)
+      rainPhaseTimer -= dt;
+      if (rainPhaseTimer <= 0) {
+        isRaining = !isRaining;
+        rainPhaseTimer = isRaining ? (32.0 + Math.random() * 16.0) : (28.0 + Math.random() * 16.0);
+        if (gameStarted) {
+          showToast(isRaining ? '🌧 Hujan Turun Otomatis di Jakarta!' : '🌤 Hujan Mulai Reda',
+            isRaining ? 'Jalanan mulai basah, wiper & payung warga aktif' : 'Aspal berangsur kering kembali');
         }
-      } else {
-        isRaining = (weatherMode === 'rain');
       }
 
       const targetRain = isRaining ? 1.0 : 0.0;
@@ -1348,9 +1330,9 @@ window.GAME = (() => {
 
       const btnWeatherEl = document.getElementById('btnWeather');
       if (btnWeatherEl) {
-        if (rainLevel > 0.45) btnWeatherEl.textContent = '⛈ Hujan';
-        else if (rainLevel > 0.12) btnWeatherEl.textContent = '🌦 Gerimis';
-        else btnWeatherEl.textContent = weatherMode === 'auto' ? '🌤 Cerah' : '☀ Kering';
+        if (rainLevel > 0.45) btnWeatherEl.textContent = '⛈ Hujan (Auto)';
+        else if (rainLevel > 0.12) btnWeatherEl.textContent = '🌦 Gerimis (Auto)';
+        else btnWeatherEl.textContent = '🌤 Cerah (Auto)';
         btnWeatherEl.classList.toggle('active-pill', isRaining);
       }
 

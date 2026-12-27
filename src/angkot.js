@@ -70,9 +70,58 @@ window.ANGKOT = (() => {
     trim.addBox( 0.82, 1.48, -1.96, 0.09, 0.76, 0.22, white, { aoTop: 0.95, aoBot: 0.6, ...bodyMat });
     trim.addBox( 0.82, 1.48, -0.92, 0.09, 0.76, 0.14, darkInt, { aoTop: 0.85, aoBot: 0.4 });
     trim.addBox( 0.82, 1.84, -0.35, 0.09, 0.16, 3.55, white, { aoTop: 1.0, aoBot: 0.65, ...bodyMat });
-    trim.addBox(0, 1.82, -2.02, 1.66, 0.18, 0.12, white, { aoTop: 1.0, aoBot: 0.50, ...bodyMat });
-    trim.addBox(0, 1.92, -0.25, 1.64, 0.08, 3.45, white, { aoTop: 1.0, aoBot: 0.50, ...bodyMat });
-    trim.addBox(0, 1.86, -0.20, 1.48, 0.03, 3.10, [0.82, 0.85, 0.88], { aoTop: 0.6, aoBot: 0.8 });
+    // Sculpted Cambered Steel Roof + Drip-Rail Gutters + Stamped Roof Ribs + Aerodynamic AC Unit + GPS Shark-Fin!
+    trim.addBox(0, 1.86, -0.20, 1.48, 0.03, 3.10, [0.82, 0.85, 0.88], { aoTop: 0.6, aoBot: 0.8 }); // Interior headliner
+    trim.addExtrudedCarBody([
+      { z:  1.72, yBot: 1.86, yBelt: 1.92, yTop: 1.94, wBot: 1.66, wBelt: 1.62, wTop: 1.38 },
+      { z:  1.40, yBot: 1.88, yBelt: 1.96, yTop: 1.99, wBot: 1.68, wBelt: 1.64, wTop: 1.40 },
+      { z: -1.86, yBot: 1.88, yBelt: 1.96, yTop: 1.99, wBot: 1.68, wBelt: 1.64, wTop: 1.40 },
+      { z: -2.04, yBot: 1.85, yBelt: 1.91, yTop: 1.93, wBot: 1.66, wBelt: 1.60, wTop: 1.34 }
+    ], white, { aoTop: 1.0, aoBot: 0.52, ...bodyMat });
+    // Black Rubber Side Rain Gutters (Talang Air) & Structural Roof Stamping Channels
+    [-0.845, 0.845].forEach(gx => {
+      trim.addBox(gx, 1.875, -0.18, 0.035, 0.038, 3.72, chassisBlk, rubberMat);
+    });
+    [-0.48, 0.0, 0.48].forEach(rx => {
+      trim.addBox(rx, 1.992, -0.22, 0.045, 0.014, 3.05, [0.84, 0.87, 0.90], { aoTop: 0.8, aoBot: 0.35, ...bodyMat });
+    });
+    // Front Aerodynamic Roof Sun-Visor & Marker Beacons
+    trim.addBox(0, 1.88, 1.72, 1.56, 0.06, 0.14, white, { aoTop: 1.0, aoBot: 0.50, ...bodyMat });
+    trim.addBox(-0.68, 1.91, 1.70, 0.11, 0.035, 0.04, [1.0, 0.72, 0.18], { matType: 5, emissive: 2.2 });
+    trim.addBox( 0.68, 1.91, 1.70, 0.11, 0.035, 0.04, [1.0, 0.72, 0.18], { matType: 5, emissive: 2.2 });
+    // Rear Tailgate Roof Spoiler Lip + Recessed Third Brake Light (HMSL)
+    trim.addBox(0, 1.90, -2.06, 1.48, 0.075, 0.11, white, { aoTop: 0.95, aoBot: 0.45, ...bodyMat });
+    trim.addBox(0, 1.90, -2.11, 0.44, 0.048, 0.025, chassisBlk, rubberMat);
+    trim.addBox(0, 1.90, -2.12, 0.36, 0.030, 0.015, [0.98, 0.08, 0.06], { matType: 5, emissive: 2.4 });
+
+    // JakLingko Mikrotrans Rooftop AC Condenser Pod (Aerodynamic Shell + Dark Vent Grilles + Twin Fan Shrouds!)
+    trim.addBox(0, 1.985, -0.45, 1.06, 0.025, 1.62, chassisBlk, rubberMat); // Dark rubber gasket crease against roof
+    trim.addExtrudedCarBody([
+      { z:  0.54, yBot: 1.98, yBelt: 2.04, yTop: 2.06, wBot: 0.98, wBelt: 0.94, wTop: 0.80 },
+      { z:  0.22, yBot: 1.98, yBelt: 2.11, yTop: 2.14, wBot: 1.12, wBelt: 1.08, wTop: 0.92 },
+      { z: -1.16, yBot: 1.98, yBelt: 2.11, yTop: 2.14, wBot: 1.12, wBelt: 1.08, wTop: 0.92 },
+      { z: -1.34, yBot: 1.98, yBelt: 2.05, yTop: 2.08, wBot: 1.02, wBelt: 0.96, wTop: 0.82 }
+    ], [0.95, 0.97, 0.99], { aoTop: 1.0, aoBot: 0.42, ...bodyMat });
+    // Signature Blue Side Stripe on AC Pod + Recessed Dark Cooling Intake Vents + Dual Circular Condenser Fans
+    [-1, 1].forEach(sx => {
+      trim.addBox(sx * 0.545, 2.055, -0.46, 0.02, 0.042, 1.38, [0.02, 0.52, 0.84], { rough: 0.25, metal: 0.2 });
+      trim.addBox(sx * 0.542, 2.020, -0.46, 0.024, 0.048, 1.24, [0.05, 0.06, 0.08], { aoTop: 0.2, aoBot: 0.08, rough: 0.85 });
+    });
+    trim.addBox(0, 2.035, 0.52, 0.72, 0.055, 0.04, [0.04, 0.05, 0.06], { aoTop: 0.2, aoBot: 0.08, rough: 0.85 }); // Front AC intake
+    trim.addBox(0, 2.065, 0.54, 0.76, 0.018, 0.02, [0.92, 0.95, 0.98], chromeMat);
+    [-0.12, -0.78].forEach(fz => {
+      trim.addCylinder(0, 2.138, fz, 0.24, 0.24, 0.022, 16, 'y', [0.04, 0.05, 0.07], { rough: 0.88, aoTop: 0.25, aoBot: 0.1 });
+      trim.addCylinder(0, 2.142, fz, 0.25, 0.25, 0.016, 16, 'y', [0.16, 0.18, 0.22], { openEnds: true, rough: 0.5 });
+      trim.addCylinder(0, 2.140, fz, 0.07, 0.07, 0.024, 10, 'y', [0.85, 0.88, 0.92], chromeMat);
+    });
+
+    // GPS & Fleet Telemetry Shark-Fin Antenna + Low-Profile OEM Roof Rails
+    trim.addBox(0, 1.985, 1.12, 0.10, 0.02, 0.22, chassisBlk, rubberMat);
+    trim.addExtrudedCarBody([
+      { z: 1.21, yBot: 1.99, yBelt: 2.01, yTop: 2.015, wBot: 0.06, wBelt: 0.04, wTop: 0.018 },
+      { z: 1.03, yBot: 1.99, yBelt: 2.06, yTop: 2.085, wBot: 0.08, wBelt: 0.04, wTop: 0.014 }
+    ], [0.08, 0.09, 0.11], { rough: 0.22, metal: 0.35 });
+    trim.addCylinder(-0.34, 1.995, 1.06, 0.065, 0.075, 0.032, 10, 'y', [0.12, 0.14, 0.18], { rough: 0.35 }); // Fleet GPS puck
     // Door step sill on left boarding doorway + non-slip ribbed aluminum step strip
     trim.addBox(0.76, 0.36, 0.15, 0.20, 0.05, 1.96, [0.10, 0.11, 0.13], { aoTop: 0.4, aoBot: 0.10, rough: 0.9 });
     trim.addBox(0.84, 0.39, 0.52, 0.04, 0.02, 0.86, [0.82, 0.84, 0.88], chromeMat);
@@ -94,13 +143,10 @@ window.ANGKOT = (() => {
     });
 
     // Interior Cabin: Dashboard, Driver Seat, Front Passenger Seat, Rear Center Jump Seat & Benches!
-    // (Realistic animated driver is rendered in game.js via window.CHARACTERS!)
     trim.addBox(0, 0.88, 1.68, 1.48, 0.32, 0.36, [0.12, 0.14, 0.17], { aoTop: 0.75, aoBot: 0.20, rough: 0.7 });
-    trim.addBox(-0.42, 0.96, 1.52, 0.34, 0.12, 0.08, [0.04, 0.10, 0.16], { matType: 5, emissive: 0.9 }); // Illuminated speedo cluster
-    // Driver bucket seat (-X = Right side)
+    trim.addBox(-0.42, 0.96, 1.52, 0.34, 0.12, 0.08, [0.04, 0.10, 0.16], { matType: 5, emissive: 0.9 });
     trim.addBox(-0.42, 0.62, 1.18, 0.44, 0.12, 0.44, seatBlue, { aoTop: 0.85, aoBot: 0.25 });
     trim.addBox(-0.42, 0.92, 0.96, 0.42, 0.52, 0.10, seatBlue, { aoTop: 0.95, aoBot: 0.30 });
-    // Front passenger bucket seat (+X = Left side, so slot 7 sits on real seat!)
     trim.addBox( 0.44, 0.62, 1.18, 0.44, 0.12, 0.44, seatBlue, { aoTop: 0.85, aoBot: 0.25 });
     trim.addBox( 0.44, 0.92, 0.96, 0.42, 0.52, 0.10, seatBlue, { aoTop: 0.95, aoBot: 0.30 });
 
@@ -122,7 +168,7 @@ window.ANGKOT = (() => {
     trim.addCylinder(0.58, 0.92, 0.95, 0.025, 0.025, 1.15, 8, 'y', [0.95, 0.75, 0.10], { aoTop: 0.95, aoBot: 0.4 });
     trim.addBox(0.56, 1.08, 0.90, 0.14, 0.20, 0.12, [0.95, 0.68, 0.05], { aoTop: 1.0, aoBot: 0.4 });
 
-    // === GLEAMING CHROME ("Krom mengkilap kaca") ===
+    // === GLEAMING CHROME + OEM FLUSH ROOF TRIM RAILS ("Krom mengkilap kaca") ===
     trim.addBox(0, 0.84, 2.02, 1.16, 0.045, 0.05, [0.95, 0.97, 1.0], chromeMat);
     trim.addBox(0, 0.92, 2.00, 1.16, 0.045, 0.05, [0.95, 0.97, 1.0], chromeMat);
     trim.addBox(0, 0.56, 2.09, 1.70, 0.075, 0.06, [0.95, 0.97, 1.0], chromeMat);
@@ -132,28 +178,28 @@ window.ANGKOT = (() => {
     trim.addBox( 0.96, 1.24, 1.72, 0.10, 0.18, 0.09, [0.95, 0.97, 1.0], chromeMat);
     trim.addBox(-0.88, 1.20, 1.72, 0.14, 0.04, 0.04, chassisBlk, rubberMat);
     trim.addBox( 0.88, 1.20, 1.72, 0.14, 0.04, 0.04, chassisBlk, rubberMat);
-    trim.addCylinder(-0.70, 2.02, -0.35, 0.028, 0.028, 2.80, 10, 'z', [0.96, 0.98, 1.0], chromeMat);
-    trim.addCylinder( 0.70, 2.02, -0.35, 0.028, 0.028, 2.80, 10, 'z', [0.96, 0.98, 1.0], chromeMat);
+    // Low-profile Satin Chrome OEM Roof Trim Rails sitting flush on dark mounting pads
+    [-0.68, 0.68].forEach(rx => {
+      trim.addBox(rx, 1.985, -0.30, 0.04, 0.025, 2.85, chassisBlk, rubberMat);
+      trim.addBox(rx, 2.008, -0.30, 0.026, 0.022, 2.72, [0.92, 0.95, 0.99], chromeMat);
+      [0.95, -0.30, -1.55].forEach(rz => {
+        trim.addBox(rx, 1.992, rz, 0.048, 0.028, 0.08, [0.12, 0.14, 0.16], rubberMat);
+      });
+    });
     trim.addCylinder(-0.56, 0.24, -2.06, 0.062, 0.054, 0.38, 16, 'z', [0.96, 0.98, 1.0], chromeMat);
     trim.addCylinder(-0.56, 0.24, -2.25, 0.044, 0.044, 0.04, 10, 'z', [0.02, 0.02, 0.03], { aoTop: 0.04, aoBot: 0.04, rough: 0.98 });
 
     // === WEATHERED RUST ("Karat kasar matte — kontras jelas vs krom!") ===
     trim.addCylinder(-0.56, 0.25, -1.72, 0.11, 0.11, 0.36, 10, 'z', [0.46, 0.20, 0.08], rustMat);
     trim.addBox(-0.56, 0.32, -1.96, 0.14, 0.06, 0.09, [0.50, 0.21, 0.08], rustMat);
-    trim.addBox(-0.70, 1.97, 0.90, 0.08, 0.08, 0.12, [0.52, 0.22, 0.09], rustMat);
-    trim.addBox( 0.70, 1.97, 0.90, 0.08, 0.08, 0.12, [0.52, 0.22, 0.09], rustMat);
-    trim.addBox(-0.70, 1.97, -1.55, 0.08, 0.08, 0.12, [0.52, 0.22, 0.09], rustMat);
-    trim.addBox( 0.70, 1.97, -1.55, 0.08, 0.08, 0.12, [0.52, 0.22, 0.09], rustMat);
     trim.addBox(0, 0.32, -2.02, 1.38, 0.07, 0.06, [0.46, 0.19, 0.07], rustMat);
     if (heavyRust) {
+      trim.addBox(-0.68, 1.994, 0.95, 0.052, 0.022, 0.09, [0.52, 0.22, 0.09], rustMat);
+      trim.addBox( 0.68, 1.994, -1.55, 0.052, 0.022, 0.09, [0.52, 0.22, 0.09], rustMat);
       trim.addBox(-0.844, 0.42, 0.45, 0.03, 0.16, 1.10, [0.50, 0.21, 0.08], rustMat);
       trim.addBox( 0.844, 0.42, -1.45, 0.03, 0.15, 0.65, [0.50, 0.21, 0.08], rustMat);
       trim.addBox(0, 0.38, 2.02, 1.60, 0.12, 0.05, [0.46, 0.19, 0.07], rustMat);
     }
-
-    // === SUN-PENETRATED TRANSLUCENT TARP ON ROOF RACK ===
-    trim.addTarpSheet(0, 2.07, -0.42, 1.38, 2.25, 0.07, 6, 8, [0.04, 0.54, 0.96], 1.15, 0, 0);
-    trim.addTarpSheet(0.95, 1.94, -0.45, 0.42, 1.95, 0.04, 3, 6, [0.96, 0.44, 0.06], 1.55, -0.42, 0);
 
     // Pivoted Windshield Wiper Mesh (origin at pivot joint, blade extends along +Y to lie flush on tilted glass!)
     const wiper = new MeshBuilder();
@@ -425,7 +471,7 @@ window.ANGKOT = (() => {
       return mb.build(gl);
     }
 
-    // 5. AI JakLingko Mikrotrans (Sculpted silhouette + blue stripe + roof tarp)
+    // 5. AI JakLingko Mikrotrans (Sculpted silhouette + blue stripe + realistic rooftop AC & GPS pod, ZERO tarp!)
     function makeJaklingkoAI() {
       const mb = new MeshBuilder();
       mb.addExtrudedCarBody([
@@ -438,9 +484,29 @@ window.ANGKOT = (() => {
       mb.addBox(0, 0.85, -0.02, 1.71, 0.06, 4.02, [0.96, 0.48, 0.06], { rough: 0.32 });
       mb.addQuad([-0.74, 1.18, 1.92], [0.74, 1.18, 1.92], [0.72, 1.76, 1.68], [-0.72, 1.76, 1.68], [0, 0.38, 0.92], [[0,0],[1,0],[1,1],[0,1]], [0.18,0.28,0.36], glass);
       mb.addBox(0, 1.48, -0.15, 1.68, 0.54, 3.35, [0.16, 0.24, 0.32], glass);
+      mb.addBox(0, 1.64, 1.71, 0.84, 0.14, 0.04, [0.04, 0.72, 0.96], { matType: 5, emissive: 1.8 }); // Front LED Route Sign
       mb.addBox(0, 0.44, 2.07, 1.66, 0.14, 0.08, [0.94, 0.96, 0.99], chrome);
       mb.addBox(0, 0.44, -2.06, 1.66, 0.14, 0.08, [0.94, 0.96, 0.99], chrome);
-      mb.addTarpSheet(0, 1.96, -0.45, 1.32, 2.1, 0.06, 4, 4, [0.04, 0.54, 0.96], 0.9);
+      // Realistic Aerodynamic Steel Roof, AC Condenser Pod, GPS Shark-Fin & OEM Rails
+      mb.addExtrudedCarBody([
+        { z:  1.70, yBot: 1.87, yBelt: 1.91, yTop: 1.93, wBot: 1.56, wBelt: 1.50, wTop: 1.32 },
+        { z:  1.35, yBot: 1.88, yBelt: 1.94, yTop: 1.97, wBot: 1.56, wBelt: 1.52, wTop: 1.34 },
+        { z: -2.00, yBot: 1.87, yBelt: 1.93, yTop: 1.96, wBot: 1.56, wBelt: 1.50, wTop: 1.32 }
+      ], [0.95, 0.97, 0.99], { rough: 0.24, metal: 0.22 });
+      [-0.64, 0.64].forEach(rx => {
+        mb.addBox(rx, 1.975, -0.35, 0.032, 0.024, 2.65, [0.90, 0.93, 0.98], chrome);
+      });
+      mb.addBox(0, 1.968, -0.45, 0.98, 0.02, 1.52, [0.06, 0.07, 0.09], darkTrim);
+      mb.addExtrudedCarBody([
+        { z:  0.46, yBot: 1.97, yBelt: 2.02, yTop: 2.04, wBot: 0.92, wBelt: 0.88, wTop: 0.76 },
+        { z:  0.16, yBot: 1.97, yBelt: 2.09, yTop: 2.12, wBot: 1.06, wBelt: 1.02, wTop: 0.88 },
+        { z: -1.12, yBot: 1.97, yBelt: 2.09, yTop: 2.12, wBot: 1.06, wBelt: 1.02, wTop: 0.88 },
+        { z: -1.28, yBot: 1.97, yBelt: 2.03, yTop: 2.06, wBot: 0.96, wBelt: 0.90, wTop: 0.78 }
+      ], [0.95, 0.97, 0.99], { rough: 0.24, metal: 0.22 });
+      mb.addBox(0, 2.045, -0.46, 1.09, 0.036, 1.30, [0.02, 0.52, 0.84], { rough: 0.28, metal: 0.2 });
+      mb.addBox(0, 2.020, 0.45, 0.66, 0.048, 0.04, [0.05, 0.06, 0.08], darkTrim);
+      mb.addBox(0, 2.01, 1.05, 0.045, 0.08, 0.16, [0.08, 0.09, 0.11], darkTrim); // Shark-fin GPS antenna
+      mb.addBox(0, 1.88, -2.04, 0.34, 0.032, 0.03, [0.98, 0.08, 0.06], { matType: 5, emissive: 2.2 }); // High-mount stop lamp
       mb.addBox(-0.58, 0.78, 2.05, 0.26, 0.15, 0.04, [1, 0.97, 0.86], { matType: 5, emissive: 2.8 });
       mb.addBox( 0.58, 0.78, 2.05, 0.26, 0.15, 0.04, [1, 0.97, 0.86], { matType: 5, emissive: 2.8 });
       mb.addBox(-0.66, 0.68, -2.05, 0.20, 0.24, 0.04, [0.95, 0.08, 0.06], { matType: 5, emissive: 1.6 });

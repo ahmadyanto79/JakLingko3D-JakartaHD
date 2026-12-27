@@ -491,7 +491,7 @@
       <button id="btnLights" class="hud-pill">💡 Lampu</button>
       <button id="btnCam" class="hud-pill">📷 Chase</button>
       <button id="btnTime" class="hud-pill">🌅 07:21 Pagi</button>
-      <button id="btnWeather" class="hud-pill">🌤 Cerah</button>
+      <span id="btnWeather" class="hud-pill" style="cursor:default;pointer-events:none;opacity:0.95;" title="Cuaca Jakarta berganti otomatis">🌤 Cerah (Auto)</span>
       <button id="btnAudio" class="hud-pill">🎵 Pengaturan</button>
       <button id="btnTouchToggle" class="hud-pill">🎮 Sentuh</button>
     </div>
@@ -552,11 +552,7 @@
       <div class="setting-list">
         <div class="setting-row">
           <label>Cuaca Jakarta</label>
-          <select id="selWeather">
-            <option value="auto">Otomatis (Hujan &amp; Cerah)</option>
-            <option value="rain">Hujan Deras</option>
-            <option value="dry">Cerah Kering</option>
-          </select>
+          <span style="color:#38bdf8;font-weight:700;font-size:12px;">Otomatis (Hujan &amp; Cerah)</span>
         </div>
         <div class="setting-row">
           <label>Siklus Waktu Otomatis (Pagi–Malam)</label>

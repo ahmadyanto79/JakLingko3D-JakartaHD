@@ -617,12 +617,12 @@ void main() {
   vec3 skinSSS = isSkinFrag ? albedo * vec3(0.42, 0.14, 0.07) * smoothstep(-0.25, 0.65, dot(N, L1)) * shadow * (1.0 - uRain * 0.6) : vec3(0.0);
   vec3 color = ambient + (Lo1 + Lo2) * mix(0.45, 1.0, localAO) + tarpGlow + rimLight + spotLights + skinSSS;
 
-  // Dynamic Weather Fog (pulls closer with dense humid rain mist!)
-  float fogNear = mix(200.0, 72.0, uRain * 0.78);
-  float fogFar  = mix(620.0, 275.0, uRain * 0.68);
+  // Dynamic Weather Fog (rich monsoon clarity so buildings & vehicles remain razor-sharp HD!)
+  float fogNear = mix(220.0, 130.0, uRain * 0.65);
+  float fogFar  = mix(650.0, 410.0, uRain * 0.60);
   float fog = smoothstep(fogNear, fogFar, distCam);
-  vec3 fogCol = mix(uSkyColor * 0.85, mix(vec3(0.26, 0.30, 0.36), vec3(0.045, 0.055, 0.085), uNightFactor), uRain * 0.75);
-  color = mix(color, fogCol, fog * mix(0.74, 0.88, uRain));
+  vec3 fogCol = mix(uSkyColor * 0.88, mix(vec3(0.22, 0.27, 0.35), vec3(0.04, 0.055, 0.09), uNightFactor), uRain * 0.65);
+  color = mix(color, fogCol, fog * mix(0.70, 0.78, uRain));
 
   float outAlpha = 1.0;
   if (abs(matType - 4.0) < 0.2) {
@@ -634,7 +634,7 @@ void main() {
   fragColor = vec4(color, outAlpha);
 }`,
 
-  // Instanced 3D Rain Streaks & Ground Ripples
+  // Instanced 3D Rain Streaks & Ground Ripples (Slender crisp HD droplets)
   RAIN_VERT: `#version 300 es
 precision highp float;
 uniform mat4 uVP;
@@ -665,20 +665,20 @@ void main() {
   vSeed = r1;
 
   vec3 fDir = normalize(vec3(uCamTarget.x - uCamPos.x, 0.0, uCamTarget.z - uCamPos.z) + vec3(0.0001, 0.0, 0.0));
-  vec3 boxC = vec3(uCamPos.x, 8.5, uCamPos.z) + fDir * 13.0;
+  vec3 boxC = vec3(uCamPos.x, 8.5, uCamPos.z) + fDir * 13.5;
   vec3 span = vec3(44.0, 19.0, 44.0);
-  vec3 vel = vec3(2.2 + sin(uTime * 0.55) * 0.9, -19.0 - r2 * 6.0, 1.1);
+  vec3 vel = vec3(2.0 + sin(uTime * 0.55) * 0.85, -19.5 - r2 * 6.0, 1.0);
 
   vec3 start = vec3(r1 * span.x, r2 * span.y, r3 * span.z) + vel * uTime;
   vec3 rel = mod(start - (boxC - span * 0.5), span) - span * 0.5;
   vec3 dropPos = boxC + rel;
 
-  float streakLen = 0.65 + r3 * 0.45;
+  float streakLen = 0.58 + r3 * 0.42;
   vec3 dirVel = normalize(vel);
   vec3 toCam = normalize(uCamPos - dropPos);
   vec3 side = normalize(cross(toCam, dirVel));
   float dist = length(uCamPos - dropPos);
-  float halfW = 0.011 + dist * 0.0008;
+  float halfW = 0.0055 + dist * 0.00038;
 
   vec3 wp = dropPos + dirVel * (q.y * streakLen) + side * ((q.x - 0.5) * 2.0 * halfW);
   vWorldPos = wp;
@@ -714,16 +714,16 @@ float headLit(vec3 wp, vec3 lPos) {
 
 void main() {
   if (vWorldPos.y < 0.04) discard;
-  float coreX = exp(-abs(vUV.x - 0.5) * 8.0);
+  float coreX = exp(-abs(vUV.x - 0.5) * 9.5);
   float taperY = smoothstep(0.0, 0.25, vUV.y) * smoothstep(1.0, 0.45, vUV.y);
   float dist = length(uCamPos - vWorldPos);
-  float distFade = (1.0 - smoothstep(18.0, 36.0, dist)) * smoothstep(0.6, 2.2, dist);
+  float distFade = (1.0 - smoothstep(16.0, 34.0, dist)) * smoothstep(1.1, 2.6, dist);
   float hl = headLit(vWorldPos, uHeadPosL) + headLit(vWorldPos, uHeadPosR);
-  vec3 baseCol = mix(uSkyColor * 1.45 + vec3(0.45, 0.52, 0.62), vec3(0.62, 0.68, 0.78), 0.35);
-  baseCol *= (1.0 - 0.68 * uNightFactor);
+  vec3 baseCol = mix(uSkyColor * 1.4 + vec3(0.45, 0.54, 0.66), vec3(0.65, 0.72, 0.82), 0.35);
+  baseCol *= (1.0 - 0.65 * uNightFactor);
   baseCol += uSunColor * (0.14 * (1.0 - uNightFactor));
   baseCol += vec3(1.0, 0.94, 0.80) * hl * 1.15;
-  float alpha = coreX * taperY * distFade * uRain * (0.28 + 0.22 * fract(vSeed * 3.7) + min(0.35, hl * 0.4));
+  float alpha = coreX * taperY * distFade * uRain * (0.24 + 0.20 * fract(vSeed * 3.7) + min(0.32, hl * 0.38));
   if (alpha < 0.01) discard;
   fragColor = vec4(baseCol, alpha);
 }`,
@@ -770,7 +770,7 @@ void main() {
   vec2 xz = boxC + rel;
 
   float gy = onRoadHeight(xz);
-  float rad = 0.06 + vAge * 0.24;
+  float rad = 0.035 + vAge * 0.15;
   vec3 wp = vec3(xz.x + q.x * rad, gy, xz.y + q.y * rad);
   vDist = length(uCamPos - wp);
   gl_Position = uVP * vec4(wp, 1.0);
@@ -790,8 +790,8 @@ out vec4 fragColor;
 
 void main() {
   float r = length(vUV);
-  float ring = smoothstep(0.24, 0.0, abs(r - 0.74));
-  float alpha = ring * (1.0 - vAge) * (1.0 - smoothstep(14.0, 32.0, vDist)) * uRain * 0.42;
+  float ring = smoothstep(0.18, 0.0, abs(r - 0.74));
+  float alpha = ring * (1.0 - vAge) * (1.0 - smoothstep(12.0, 28.0, vDist)) * uRain * 0.36;
   if (alpha < 0.01) discard;
   vec3 col = mix(uSkyColor + vec3(0.45), vec3(0.55, 0.65, 0.75), 0.35) * (1.0 - 0.62 * uNightFactor);
   fragColor = vec4(col, alpha);
@@ -806,7 +806,7 @@ void main() {
   gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
 }`,
 
-  // Pass 3: Fast 6-Tap Golden-Angle Screen-Space Crevice AO ("semua celah jadi gelap")
+  // Pass 3: Clean 0.5x-Res Crevice SSAO ("semua celah jadi gelap") using exact depth texel normals!
   SSAO_FRAG: `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -847,7 +847,7 @@ void main() {
     return;
   }
 
-  vec2 px = 1.0 / uResolution;
+  vec2 px = 1.0 / vec2(textureSize(uDepthTex, 0));
   vec3 Pl = getViewPos(vUV - vec2(px.x, 0.0));
   vec3 Pr = getViewPos(vUV + vec2(px.x, 0.0));
   vec3 Pd = getViewPos(vUV - vec2(0.0, px.y));
@@ -859,7 +859,7 @@ void main() {
 
   float angleOff = hash12(gl_FragCoord.xy) * 6.2831853;
   float occ = 0.0;
-  float radius = clamp(0.60 + dist * 0.012, 0.45, 1.35);
+  float radius = clamp(0.55 + dist * 0.012, 0.42, 1.25);
 
   for (int i = 0; i < 6; i++) {
     float fi = float(i);
@@ -876,18 +876,18 @@ void main() {
     vec3 hitPos = getViewPos(sampleUV);
     float dz = hitPos.z - samplePos.z;
     float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(P.z - hitPos.z), 0.001));
-    float bias = 0.032 + dist * 0.0012;
+    float bias = 0.044 + dist * 0.0014;
     if (dz > bias) {
       occ += rangeCheck * smoothstep(bias, bias + 0.24, dz);
     }
   }
 
-  float ao = 1.0 - (occ / 6.0) * 1.55 * fade;
-  ao = clamp(pow(max(ao, 0.0001), 1.4), 0.14, 1.0);
+  float ao = 1.0 - (occ / 6.0) * 1.45 * fade;
+  ao = clamp(pow(max(ao, 0.0001), 1.35), 0.16, 1.0);
   fragColor = vec4(ao, ao, ao, 1.0);
 }`,
 
-  // Pass 4: Fast 5-Tap Bilateral SSAO Blur + Subtle Bloom + Balanced ACES Filmic Tone Mapping
+  // Pass 4: Bilateral SSAO + Bloom + ACES Tone Map + Rich Color Punch + Single-Pass FXAA Edge Smoothing (No "pecah" jagged edges!)
   COMPOSITE_FRAG: `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -911,13 +911,19 @@ vec3 acesToneMap(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+float fastEdgeLuma(vec3 hdr) {
+  vec3 c = acesToneMap(hdr * uExposure);
+  return sqrt(clamp(dot(c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0));
+}
+
 void main() {
-  vec3 hdr = texture(uSceneTex, vUV).rgb;
+  vec2 texel = 1.0 / uResolution;
+  vec3 hdrC = texture(uSceneTex, vUV).rgb;
   float depthCenter = texture(uDepthTex, vUV).r;
 
   float ao = 1.0;
   if (uUseSSAO > 0.5 && depthCenter < 0.9996) {
-    vec2 px = 1.45 / (uResolution * 0.4);
+    vec2 px = 1.25 / (uResolution * 0.5);
     float sumAO = texture(uSsaoTex, vUV).r * 1.5;
     float sumW = 1.5;
     vec2 bOff[4] = vec2[](vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0));
@@ -931,26 +937,52 @@ void main() {
     ao = sumAO / max(sumW, 0.0001);
   }
 
-  float lum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
+  float lum = dot(hdrC, vec3(0.2126, 0.7152, 0.0722));
   float emissiveProtect = smoothstep(1.4, 3.2, lum);
-  hdr *= mix(ao, 1.0, emissiveProtect * 0.85);
+  float aoScale = mix(ao, 1.0, emissiveProtect * 0.85);
+  hdrC *= aoScale;
 
-  vec2 bPx = 2.8 / uResolution;
+  vec2 bPx = 2.4 / uResolution;
   vec3 bloom = vec3(0.0);
   vec2 offsets[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
   for (int i = 0; i < 4; i++) {
     vec3 s = texture(uSceneTex, clamp(vUV + offsets[i] * bPx, 0.001, 0.999)).rgb;
-    bloom += max(s - vec3(1.20), vec3(0.0)) * 0.30;
+    bloom += max(s - vec3(1.22), vec3(0.0)) * 0.28;
   }
-  hdr += bloom * 0.22;
+  vec3 bloomAdd = bloom * 0.20;
+  hdrC += bloomAdd;
 
-  vec3 mapped = acesToneMap(hdr * uExposure);
-  mapped = pow(max(mapped, vec3(0.0001)), vec3(1.0 / 2.2));
+  // Fast single-pow FXAA edge smoothing ("tetap mateng di HD, tidak pecah")
+  float lM  = fastEdgeLuma(hdrC);
+  float lNW = fastEdgeLuma(texture(uSceneTex, clamp(vUV + vec2(-1.0, -1.0) * texel, 0.001, 0.999)).rgb * ao);
+  float lNE = fastEdgeLuma(texture(uSceneTex, clamp(vUV + vec2( 1.0, -1.0) * texel, 0.001, 0.999)).rgb * ao);
+  float lSW = fastEdgeLuma(texture(uSceneTex, clamp(vUV + vec2(-1.0,  1.0) * texel, 0.001, 0.999)).rgb * ao);
+  float lSE = fastEdgeLuma(texture(uSceneTex, clamp(vUV + vec2( 1.0,  1.0) * texel, 0.001, 0.999)).rgb * ao);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+
+  vec3 hdrOut = hdrC;
+  if (lMax - lMin > max(0.045, lMax * 0.12)) {
+    vec2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y =  ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-3.5), vec2(3.5)) * texel;
+    vec3 sA = texture(uSceneTex, clamp(vUV + dir * -0.32, 0.001, 0.999)).rgb * aoScale + bloomAdd;
+    vec3 sB = texture(uSceneTex, clamp(vUV + dir *  0.32, 0.001, 0.999)).rgb * aoScale + bloomAdd;
+    hdrOut = mix(hdrC, 0.5 * (sA + sB), 0.78);
+  }
+
+  vec3 mapped = acesToneMap(hdrOut * uExposure);
+  vec3 outCol = pow(max(mapped, vec3(0.0001)), vec3(1.0 / 2.2));
+  float outLum = dot(outCol, vec3(0.299, 0.587, 0.114));
+  outCol = clamp(mix(vec3(outLum), outCol, 1.06), 0.0, 1.0);
 
   vec2 vc = vUV * 2.0 - 1.0;
-  float vig = 1.0 - dot(vc, vc) * 0.07;
-  mapped *= clamp(vig, 0.86, 1.0);
+  float vig = 1.0 - dot(vc, vc) * 0.06;
+  outCol *= clamp(vig, 0.88, 1.0);
 
-  fragColor = vec4(mapped, 1.0);
+  fragColor = vec4(outCol, 1.0);
 }`
 };

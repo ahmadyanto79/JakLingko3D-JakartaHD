@@ -33,8 +33,9 @@ window.RENDERER = (() => {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('WebGL2 tidak didukung oleh browser ini.');
 
-    const floatExt = gl.getExtension('EXT_color_buffer_float');
+    const floatExt = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
     gl.getExtension('OES_texture_float_linear');
+    gl.getExtension('OES_texture_half_float_linear');
 
     const S = window.SHADERS;
     const shadowProg = createProgram(gl, S.SHADOW_VERT, S.SHADOW_FRAG);
@@ -68,7 +69,7 @@ window.RENDERER = (() => {
 
     const emptyVAO = gl.createVertexArray();
 
-    // Shadow Map FBO (1536x1536 crisp & fast)
+    // Shadow Map FBO (1536x1536 crisp HD over tight 54m extent)
     const SHADOW_RES = 1536;
     const shadowTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -114,9 +115,14 @@ window.RENDERER = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sceneDepthTex, 0);
+      if (useFloat && typeof gl.checkFramebufferStatus === 'function' && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.deleteTexture(sceneColorTex);
+        sceneColorTex = createTex(gl.RGBA8, w, h, gl.RGBA, gl.UNSIGNED_BYTE, true);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
+      }
 
-      const sw = Math.max(128, Math.floor(w * 0.4));
-      const sh = Math.max(96, Math.floor(h * 0.4));
+      const sw = Math.max(160, Math.floor(w * 0.5));
+      const sh = Math.max(120, Math.floor(h * 0.5));
       ssaoTex = createTex(gl.RGBA8, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, true);
       ssaoFBO = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, ssaoFBO);
@@ -240,19 +246,19 @@ window.RENDERER = (() => {
       fillDir = [fillDir[0] / fdLen, fillDir[1] / fdLen, fillDir[2] / fdLen];
 
       const nightFactor = a.nightFactor + (b.nightFactor - a.nightFactor) * t;
-      const sunScale = 1.0 - rainLevel * 0.68;
+      const sunScale = 1.0 - rainLevel * 0.42;
       const rawSun = mixVec3(a.sunColor, b.sunColor, t);
       const sunColor = [rawSun[0] * sunScale, rawSun[1] * sunScale, rawSun[2] * sunScale];
 
       const rawFill = mixVec3(a.fillColor, b.fillColor, t);
-      const rainFill = [0.46 * (1 - nightFactor * 0.6), 0.56 * (1 - nightFactor * 0.55), 0.72 * (1 - nightFactor * 0.45)];
-      const fillColor = mixVec3(rawFill, rainFill, rainLevel * 0.65);
+      const rainFill = [0.40 * (1 - nightFactor * 0.58), 0.52 * (1 - nightFactor * 0.52), 0.72 * (1 - nightFactor * 0.42)];
+      const fillColor = mixVec3(rawFill, rainFill, rainLevel * 0.52);
 
       const rawSkyAmb = mixVec3(a.skyAmbient, b.skyAmbient, t);
-      const rainSkyAmb = mixVec3([0.28, 0.34, 0.42], [0.06, 0.08, 0.13], nightFactor);
-      const skyAmbient = mixVec3(rawSkyAmb, rainSkyAmb, rainLevel * 0.6);
+      const rainSkyAmb = mixVec3([0.24, 0.30, 0.42], [0.06, 0.085, 0.15], nightFactor);
+      const skyAmbient = mixVec3(rawSkyAmb, rainSkyAmb, rainLevel * 0.52);
 
-      const exposure = (a.exposure + (b.exposure - a.exposure) * t) + rainLevel * 0.10;
+      const exposure = (a.exposure + (b.exposure - a.exposure) * t) + rainLevel * 0.04;
 
       return {
         name: getPeriodName(h24),
@@ -307,7 +313,7 @@ window.RENDERER = (() => {
       mat4Invert(invVP, vp);
 
       // Compute Texel-Snapped Sun Shadow Ortho Matrix centered on Angkot
-      const shadowExtent = 68.0;
+      const shadowExtent = 54.0;
       const texelSize = (shadowExtent * 2) / SHADOW_RES;
       const snapX = Math.floor(focusTarget[0] / texelSize) * texelSize;
       const snapZ = Math.floor(focusTarget[2] / texelSize) * texelSize;
@@ -488,10 +494,10 @@ window.RENDERER = (() => {
       gl.disable(gl.BLEND);
       gl.enable(gl.CULL_FACE);
 
-      // === PASS 3: 0.4x-RES SCREEN-SPACE CREVICE AO ("semua celah jadi gelap") ===
+      // === PASS 3: 0.5x-RES SCREEN-SPACE CREVICE AO ("semua celah jadi gelap") ===
       if (qualitySSAO) {
-        const sw = Math.max(128, Math.floor(w * 0.4));
-        const sh = Math.max(96, Math.floor(h * 0.4));
+        const sw = Math.max(160, Math.floor(w * 0.5));
+        const sh = Math.max(120, Math.floor(h * 0.5));
         gl.bindFramebuffer(gl.FRAMEBUFFER, ssaoFBO);
         gl.viewport(0, 0, sw, sh);
         gl.disable(gl.DEPTH_TEST);
