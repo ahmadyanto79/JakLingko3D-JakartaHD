@@ -65,7 +65,7 @@ for (const [k, v] of Object.entries(shaderCtx.window.SHADERS)) {
   }
 }
 
-// Verify HUD markup removes clutter buttons & places Camera/Settings right by Minimap in .hud-tr
+// Verify HUD markup removes clutter buttons, places Camera/Settings right by Minimap, and uses new PNG app logo
 const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 for (const removedId of ['id="btnRoutes"', 'id="btnDoor"', 'id="btnLights"', 'id="btnTime"', 'id="btnWeather"', 'id="chkAutoTime"']) {
   if (indexHtml.includes(removedId)) throw new Error(`HUD control ${removedId} should have been removed cleanly`);
@@ -73,6 +73,19 @@ for (const removedId of ['id="btnRoutes"', 'id="btnDoor"', 'id="btnLights"', 'id
 const trMatch = indexHtml.match(/<div class="hud-tr">([\s\S]*?)<div class="hud-bl">/);
 if (!trMatch || !trMatch[1].includes('id="btnCam"') || !trMatch[1].includes('id="btnAudio"') || !trMatch[1].includes('id="minimap"')) {
   throw new Error('Expected btnCam, btnAudio, and minimap grouped inside .hud-tr');
+}
+if (!indexHtml.includes('href="./public/icon-64.png"') || !indexHtml.includes('id="appLogo"')) {
+  throw new Error('Expected updated PNG favicon and appLogo inside index.html');
+}
+for (const relAsset of [
+  'public/icon-64.png', 'public/icon-192.png', 'public/icon-512.png', 'public/apple-touch-icon.png',
+  'public/android-res/mipmap-xxxhdpi/ic_launcher.png', 'public/android-res/mipmap-xxxhdpi/ic_launcher_foreground.png'
+]) {
+  if (!fs.existsSync(path.join(root, relAsset))) throw new Error(`Missing required logo asset: ${relAsset}`);
+}
+const manifestJson = JSON.parse(fs.readFileSync(path.join(root, 'public/manifest.webmanifest'), 'utf8'));
+if (!manifestJson.icons?.some(ic => ic.src === './icon-512.png' && ic.type === 'image/png')) {
+  throw new Error('Expected manifest.webmanifest to reference ./icon-512.png');
 }
 
 // Runtime WebGL2 Simulation Test: 24h Cycle, Auto Headlights, Animated Grass, Elevated Flyovers, Fountain & Wet Wheel Splashes

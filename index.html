@@ -7,7 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>VirJakLingko3D — Simulator Angkot Jakarta HD</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230284c7'/%3E%3Cpath d='M12 22h40v22H12z' fill='%23fff'/%3E%3Cpath d='M12 34h40v10H12z' fill='%230ea5e9'/%3E%3Ccircle cx='20' cy='46' r='5' fill='%23111827'/%3E%3Ccircle cx='44' cy='46' r='5' fill='%23111827'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" sizes="64x64" href="./public/icon-64.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./public/apple-touch-icon.png" />
   <style>
     :root {
       --bg-glass: rgba(9, 17, 29, 0.78);
@@ -57,15 +58,23 @@
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
 
+    .title-head {
+      display: flex; align-items: center; gap: 14px; margin-bottom: 10px;
+    }
+    .title-logo {
+      width: 68px; height: 68px; flex: 0 0 auto;
+      border-radius: 15px; object-fit: contain;
+      filter: drop-shadow(0 6px 14px rgba(14, 165, 233, 0.35));
+    }
     .brand-row {
       display: flex; align-items: center; gap: 10px;
       font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
-      color: var(--jak-blue); margin-bottom: 8px;
+      color: var(--jak-blue); margin-bottom: 4px;
     }
     .brand-stripe { width: 28px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--jak-blue), var(--jak-amber)); }
 
     .title-card h1 {
-      margin: 0 0 8px; font-size: clamp(22px, 3.3vw, 34px); line-height: 1.1; font-weight: 800; letter-spacing: -0.02em;
+      margin: 0; font-size: clamp(22px, 3.3vw, 34px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em;
     }
     .title-card p {
       margin: 0 0 14px; color: #cbd5e1; font-size: 13.5px; line-height: 1.5;
@@ -377,7 +386,9 @@
     @media (max-height: 540px) and (orientation: landscape) {
       #titleOverlay { padding: 8px max(12px, env(safe-area-inset-left, 0px)); align-items: center; }
       .title-card { max-width: 440px; max-height: 92dvh; overflow-y: auto; padding: 12px 16px; border-radius: 13px; }
-      .title-card h1 { font-size: 20px; margin-bottom: 4px; }
+      .title-head { gap: 10px; margin-bottom: 6px; }
+      .title-logo { width: 52px; height: 52px; border-radius: 12px; }
+      .title-card h1 { font-size: 20px; margin-bottom: 2px; }
       .title-card p { font-size: 12px; margin-bottom: 8px; line-height: 1.38; }
       .feature-chips { margin-bottom: 10px; gap: 4px; }
       .chip { font-size: 10px; padding: 3px 7px; }
@@ -427,8 +438,13 @@
   <!-- Title / Start Overlay -->
   <div id="titleOverlay">
     <div class="title-card">
-      <div class="brand-row"><span class="brand-stripe"></span>VIRJAKLINGKO3D • JAKARTA SIMULATOR</div>
-      <h1>VirJakLingko3D</h1>
+      <div class="title-head">
+        <img id="appLogo" class="title-logo" src="./public/icon-192.png" alt="Logo VirJakLingko3D" />
+        <div>
+          <div class="brand-row"><span class="brand-stripe"></span>VIRJAKLINGKO3D • JAKARTA SIMULATOR</div>
+          <h1>VirJakLingko3D</h1>
+        </div>
+      </div>
       <p>Kendarai angkot Mikrotrans melintasi Mall Jakarta, Bundaran HI Air Mancur, Monas bercahaya, jalan layang beton, rumput angin realistis, jendela gedung &amp; perumahan menyala malam, serta hujan &amp; waktu otomatis Jakarta.</p>
       <div class="feature-chips">
         <span class="chip">99 Rute Otomatis</span>

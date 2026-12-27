@@ -91,4 +91,35 @@ public class MainActivity extends BridgeActivity {
   console.log(`Patched ${mainActPath} (sticky immersive fullscreen + cutout shortEdges).`);
 }
 
-console.log('Patched AndroidManifest.xml (sensorLandscape) & styles.xml (fullscreen).');
+const androidResSrc = path.join(process.cwd(), 'public/android-res');
+const androidResDst = path.join(process.cwd(), 'android/app/src/main/res');
+if (fs.existsSync(androidResSrc) && fs.existsSync(androidResDst)) {
+  for (const entry of fs.readdirSync(androidResSrc, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('mipmap-')) continue;
+    const srcSub = path.join(androidResSrc, entry.name);
+    const dstSub = path.join(androidResDst, entry.name);
+    fs.mkdirSync(dstSub, { recursive: true });
+    for (const f of fs.readdirSync(srcSub)) {
+      fs.copyFileSync(path.join(srcSub, f), path.join(dstSub, f));
+    }
+  }
+  const valuesDir = path.join(androidResDst, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+  const bgPath = path.join(valuesDir, 'ic_launcher_background.xml');
+  fs.writeFileSync(bgPath, '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#041B44</color>\n</resources>\n', 'utf8');
+  // Ensure mipmap-anydpi-v26 uses #041B44 background cleanly even if Capacitor template defines drawable background
+  const anydpiDir = path.join(androidResDst, 'mipmap-anydpi-v26');
+  if (fs.existsSync(anydpiDir)) {
+    const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+`;
+    fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
+    fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
+  }
+  console.log('Applied custom VirJakLingko3D launcher icons to Android mipmap-* & adaptive icon XMLs.');
+}
+
+console.log('Patched AndroidManifest.xml (sensorLandscape), styles.xml (fullscreen), and custom app icons.');
