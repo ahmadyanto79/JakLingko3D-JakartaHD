@@ -82,10 +82,12 @@ let grassInstDraws = 0;
 let uniformMatrixCount = 0;
 let matrixNanErrors = 0;
 let activeProgTag = '';
+const drawnTexts = [];
 const stubCtx2D = new Proxy({
   createLinearGradient: () => ({ addColorStop() {} }),
   createRadialGradient: () => ({ addColorStop() {} }),
   measureText: (t) => ({ width: (t || '').length * 7 }),
+  fillText: (text, x, y) => { drawnTexts.push({ text: String(text), x, y }); },
   getImageData: () => ({ data: new Uint8ClampedArray(64) })
 }, {
   get(target, prop) {
@@ -131,12 +133,14 @@ function mkEl(id) {
   };
 }
 let rafCb = null;
+const winListeners = {};
 const simCtx = {
   window: {
     devicePixelRatio: 1, innerWidth: 854, innerHeight: 390,
     visualViewport: { width: 854, height: 390, addEventListener() {} },
     matchMedia: () => ({ matches: true }),
-    addEventListener() {}, navigator: { maxTouchPoints: 5 },
+    addEventListener(type, fn) { (winListeners[type] ||= []).push(fn); },
+    navigator: { maxTouchPoints: 5 },
     AudioContext: null, webkitAudioContext: null
   },
   document: {
@@ -165,9 +169,30 @@ const mockTrafficMeshes = simCtx.window.ANGKOT.buildTrafficMeshes(stubGL);
 for (const pKey of ['plateCar', 'plateSedan', 'plateSUV', 'platePickup', 'plateJakAI', 'plateBus', 'plateMotor']) {
   if (!mockTrafficMeshes[pKey]) throw new Error(`Missing AI vehicle license plate mesh: ${pKey}`);
 }
+const mockAngkotMeshes = simCtx.window.ANGKOT.buildAngkotMeshes(stubGL, 'clean');
+for (const mKey of ['body', 'trim', 'wiper', 'door', 'doorGlass', 'glass', 'led', 'plates', 'steer', 'headMesh', 'tailMesh', 'brakeMesh', 'seinL', 'seinR', 'wheel', 'contactQuad']) {
+  if (!mockAngkotMeshes[mKey]) throw new Error(`Missing HiAce player mesh: ${mKey}`);
+}
+// Check uneven continuous road surface variation (>= 0 everywhere on main roads)
+let minRoadH = 999, maxRoadH = -999;
+for (let s = -40; s <= 40; s += 2.5) {
+  const h = simCtx.window.CITY.getGroundHeight(0, s);
+  if (h < minRoadH) minRoadH = h;
+  if (h > maxRoadH) maxRoadH = h;
+}
+if (minRoadH < 0 || (maxRoadH - minRoadH) < 0.015) {
+  throw new Error(`Expected non-negative uneven road height variation, got min=${minRoadH}, max=${maxRoadH}`);
+}
 
+drawnTexts.length = 0;
 simCtx.window.GAME.startApp();
 if (typeof rafCb !== 'function') throw new Error('startApp did not schedule renderFrame');
+const sideJak = drawnTexts.some(t => t.text.includes('JakLingko') && t.y < 512);
+const frontJak = drawnTexts.some(t => t.text.includes('JakLingko') && t.y >= 512 && t.x < 512);
+const rearJak = drawnTexts.some(t => t.text.includes('JakLingko') && t.y >= 512 && t.x >= 512);
+if (!sideJak || !frontJak || !rearJak) {
+  throw new Error(`Expected JakLingko text on side (${sideJak}), front (${frontJak}), and rear (${rearJak}) HiAce livery zones`);
+}
 
 // Verify astronomical solar & lunar trajectories across 24h
 const renderer = simCtx.window.RENDERER.createRenderer(mkEl('test-gl'));
@@ -225,4 +250,43 @@ for (const reqP of ['Pagi', 'Siang', 'Sore', 'Malam']) {
   if (!seenPeriods.has(reqP)) throw new Error(`Automatic 24h cycle did not visit period: ${reqP}`);
 }
 
-console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), auto-lights, ${maxElevatedCount} elevated flyover vehicles, ${grassInstDraws} grass inst, infrequent rain (${initialDryFrames} dry -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} smoke/splash inst, ${uniformMatrixCount} matrix checks, 0 NaNs.`);
+// Verify active HiAce driving mechanics: wheel spin, steering angle, uneven-road suspension, brake light & left/right signals!
+function emitKey(type, key) {
+  for (const fn of (winListeners[type] || [])) fn({ key, preventDefault() {} });
+}
+if (typeof elements.btnStartGame?.onclick === 'function') elements.btnStartGame.onclick();
+const startSpin = simCtx.window.GAME.getDebugState().wheelSpin;
+let maxSuspPitch = 0, maxSuspRoll = 0, maxSuspOff = 0, sawAutoSeinL = false;
+emitKey('keydown', 'w');
+emitKey('keydown', 'a');
+for (let f = 0; f < 45; f++) {
+  simMs += 50;
+  rafCb(simMs);
+  const d = simCtx.window.GAME.getDebugState();
+  maxSuspPitch = Math.max(maxSuspPitch, Math.abs(d.pitch));
+  maxSuspRoll = Math.max(maxSuspRoll, Math.abs(d.roll));
+  maxSuspOff = Math.max(maxSuspOff, Math.abs(d.suspOffset));
+  if (d.seinL && !d.seinR) sawAutoSeinL = true;
+}
+const driveDbg = simCtx.window.GAME.getDebugState();
+if (driveDbg.wheelSpin - startSpin < 5.0 || driveDbg.steer < 0.25) {
+  throw new Error(`Expected HiAce wheel rotation and left steer, got spinDelta=${driveDbg.wheelSpin - startSpin}, steer=${driveDbg.steer}`);
+}
+if (maxSuspPitch < 0.008 || maxSuspRoll < 0.005 || maxSuspOff < 0.002) {
+  throw new Error(`Expected active HiAce suspension motion over uneven road, got pitch=${maxSuspPitch}, roll=${maxSuspRoll}, offset=${maxSuspOff}`);
+}
+if (!sawAutoSeinL) throw new Error('Expected left turn signal (seinL) to activate when steering left');
+emitKey('keyup', 'w');
+emitKey('keyup', 'a');
+emitKey('keydown', 's');
+emitKey('keydown', 'c');
+for (let f = 0; f < 10; f++) {
+  simMs += 50;
+  rafCb(simMs);
+}
+const brakeDbg = simCtx.window.GAME.getDebugState();
+if (!brakeDbg.braking || !brakeDbg.seinR || brakeDbg.seinL) {
+  throw new Error(`Expected brake light ON and right turn signal ON, got braking=${brakeDbg.braking}, seinL=${brakeDbg.seinL}, seinR=${brakeDbg.seinR}`);
+}
+
+console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), auto-lights, ${maxElevatedCount} elevated flyover vehicles, ${grassInstDraws} grass inst, infrequent rain (${initialDryFrames} dry -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} smoke/splash inst, HiAce steering/suspension/brake/sein verified, ${uniformMatrixCount} matrix checks, 0 NaNs.`);

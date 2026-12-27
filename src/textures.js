@@ -277,81 +277,142 @@ window.TEX = (() => {
     return createGLTex(gl, c, true);
   }
 
-  // 8. JakLingko Mikrotrans Livery Texture (1024x512)
+  // 8. JakLingko Mikrotrans Toyota HiAce Livery Texture (1024x1024: Top=SideWrap, BL=FrontHood/Fascia, BR=RearTailgate)
   function createAngkotLivery(gl, style = 'jaklingko') {
     const c = document.createElement('canvas');
-    c.width = 1024; c.height = 512;
+    c.width = 1024; c.height = 1024;
     const ctx = c.getContext('2d');
+    const isClassic = style === 'classic';
 
-    if (style === 'classic') {
-      ctx.fillStyle = '#0d6efd';
-      ctx.fillRect(0, 0, 1024, 512);
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(0, 0, 1024, 150);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(0, 260, 1024, 24);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(0, 286, 1024, 10);
-    } else {
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, 512);
-      bgGrad.addColorStop(0, '#f8fbff');
-      bgGrad.addColorStop(0.55, '#eef5fc');
-      bgGrad.addColorStop(1, '#dce9f7');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, 1024, 512);
-
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.moveTo(0, 315);
-      ctx.bezierCurveTo(280, 250, 620, 355, 1024, 265);
-      ctx.lineTo(1024, 512); ctx.lineTo(0, 512); ctx.closePath(); ctx.fill();
-
-      ctx.fillStyle = '#0ea5e9';
-      ctx.beginPath();
-      ctx.moveTo(0, 350);
-      ctx.bezierCurveTo(320, 290, 680, 385, 1024, 305);
-      ctx.lineTo(1024, 375);
-      ctx.bezierCurveTo(660, 420, 310, 340, 0, 395);
-      ctx.closePath(); ctx.fill();
-
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(40, 296);
-      ctx.bezierCurveTo(280, 232, 610, 336, 980, 252);
-      ctx.lineTo(980, 266);
-      ctx.bezierCurveTo(610, 350, 280, 246, 40, 310);
-      ctx.closePath(); ctx.fill();
-
-      ctx.fillStyle = '#10b981';
-      for (let i = 0; i < 6; i++) ctx.fillRect(720 + i * 28, 224 - i * 4, 18, 12);
+    function drawJakLogo(cx, cy, scale = 1.0, lightMode = false) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      // Iconic stylized Mikrotrans multi-ribbon swoosh mark
+      const ribbons = [
+        { col: '#0284c7', y: -12, w: 34 },
+        { col: '#0ea5e9', y: 0,   w: 42 },
+        { col: '#f97316', y: 12,  w: 28 }
+      ];
+      ribbons.forEach((rb, i) => {
+        ctx.fillStyle = rb.col;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(-195, rb.y - 5, rb.w, 8, 4) : ctx.fillRect(-195, rb.y - 5, rb.w, 8);
+        ctx.fill();
+      });
+      ctx.fillStyle = lightMode ? '#ffffff' : '#0369a1';
+      ctx.font = '900 48px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isClassic ? 'MIKROLET JAKARTA' : 'JakLingko', -144, -2);
+      ctx.fillStyle = lightMode ? '#fde047' : '#0f172a';
+      ctx.font = 'bold 17px system-ui, sans-serif';
+      ctx.fillText(isClassic ? 'ANGKUTAN UMUM RESMI DKI' : 'MIKROTRANS  •  RP 0 TAP KARTU', -142, 28);
+      ctx.restore();
     }
 
-    ctx.strokeStyle = 'rgba(12, 18, 28, 0.78)';
+    // === ZONE A: SIDE PANELS (y: 0..512, u: 0..1, v: 0.0..0.5) ===
+    // Pearl White upper body + rich Deep Sky/Ocean Blue bottom skirt!
+    const topGrad = ctx.createLinearGradient(0, 0, 0, 260);
+    topGrad.addColorStop(0, isClassic ? '#0ea5e9' : '#ffffff');
+    topGrad.addColorStop(1, isClassic ? '#0284c7' : '#eff6fc');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(0, 0, 1024, 262);
+
+    const botGrad = ctx.createLinearGradient(0, 250, 0, 512);
+    botGrad.addColorStop(0, isClassic ? '#0284c7' : '#0284c7');
+    botGrad.addColorStop(0.55, '#0369a1');
+    botGrad.addColorStop(1, '#074978');
+    ctx.fillStyle = botGrad;
+    ctx.fillRect(0, 252, 1024, 260);
+
+    // Sweeping JakLingko side wave + crisp orange/aqua belt stripe
+    ctx.fillStyle = isClassic ? '#dc2626' : '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(0, 246);
+    ctx.bezierCurveTo(260, 224, 660, 272, 1024, 236);
+    ctx.lineTo(1024, 252);
+    ctx.bezierCurveTo(660, 288, 260, 240, 0, 262);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = isClassic ? '#facc15' : '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(0, 262);
+    ctx.bezierCurveTo(260, 240, 660, 288, 1024, 252);
+    ctx.lineTo(1024, 274);
+    ctx.bezierCurveTo(660, 310, 260, 262, 0, 284);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle HiAce sliding door & body panel shutlines + fuel cap & side vents
+    ctx.strokeStyle = 'rgba(10, 20, 34, 0.58)';
     ctx.lineWidth = 4;
-    [250, 560, 880].forEach(x => { ctx.beginPath(); ctx.moveTo(x, 45); ctx.lineTo(x, 470); ctx.stroke(); });
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(20, 215); ctx.lineTo(1000, 215); ctx.stroke();
-    ctx.fillStyle = '#111827'; ctx.fillRect(560, 212, 340, 8);
-
-    ctx.fillStyle = style === 'classic' ? '#ffffff' : '#0369a1';
-    ctx.font = 'bold 42px system-ui, sans-serif';
-    ctx.fillText(style === 'classic' ? 'MIKROLET JAKARTA' : 'JAKLINGKO', 310, 200);
-    ctx.fillStyle = style === 'classic' ? '#fde047' : '#0f172a';
-    ctx.font = 'bold 20px system-ui, sans-serif';
-    ctx.fillText(style === 'classic' ? 'ANGKUTAN UMUM RESMI' : 'MIKROTRANS  •  RP 0 TAP KARTU', 312, 238);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 18px system-ui, sans-serif';
-    ctx.fillText('TRANSJAKARTA FEEDER  |  AC  •  CCTV  •  GPS', 72, 435);
-
-    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(805, 315, 42, 34);
-    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3; ctx.strokeRect(805, 315, 42, 34);
+    [245, 650, 910].forEach(px => {
+      ctx.beginPath(); ctx.moveTo(px, 24); ctx.lineTo(px, 488); ctx.stroke();
+    });
     ctx.fillStyle = '#0f172a';
-    for (let i = 0; i < 5; i++) ctx.fillRect(910, 290 + i * 11, 56, 5);
+    ctx.fillRect(262, 232, 378, 7); // sliding rail channel trim
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(830, 318, 44, 34);
+    ctx.strokeRect(830, 318, 44, 34);
 
-    const grime = ctx.createLinearGradient(0, 440, 0, 512);
-    grime.addColorStop(0, 'rgba(35, 30, 24, 0)');
-    grime.addColorStop(1, 'rgba(35, 30, 24, 0.36)');
-    ctx.fillStyle = grime; ctx.fillRect(0, 440, 1024, 72);
+    // Side JakLingko Branding clearly readable on white side band + fleet footer on blue bottom
+    drawJakLogo(515, 138, 1.05, isClassic);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TRANSJAKARTA FEEDER  |  AC  •  CCTV  •  GPS', 512, 412);
+
+    // Road dust/weathering gradient along bottom rocker edge
+    const sideGrime = ctx.createLinearGradient(0, 445, 0, 512);
+    sideGrime.addColorStop(0, 'rgba(20, 24, 30, 0)');
+    sideGrime.addColorStop(1, 'rgba(20, 24, 30, 0.34)');
+    ctx.fillStyle = sideGrime;
+    ctx.fillRect(0, 445, 1024, 67);
+
+    // === ZONE B: FRONT HIACE SEMI-BONNET HOOD & FASCIA (x: 0..512, y: 512..1024, u: 0..0.5, v: 0.5..1.0) ===
+    ctx.fillStyle = isClassic ? '#0ea5e9' : '#f8fbff';
+    ctx.fillRect(0, 512, 512, 260); // White Upper Hood & Nose
+    const frontBot = ctx.createLinearGradient(0, 772, 0, 1024);
+    frontBot.addColorStop(0, '#0284c7');
+    frontBot.addColorStop(1, '#074978');
+    ctx.fillStyle = frontBot;
+    ctx.fillRect(0, 772, 512, 252); // Blue Lower Bumper Fascia
+    ctx.fillStyle = isClassic ? '#facc15' : '#f97316';
+    ctx.fillRect(0, 760, 512, 14);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, 774, 512, 10);
+    // Bold Centered "JakLingko" Logo right on Front HiAce Hood!
+    ctx.save();
+    ctx.fillStyle = isClassic ? '#ffffff' : '#0369a1';
+    ctx.font = '900 58px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isClassic ? 'MIKROLET' : 'JakLingko', 256, 636);
+    ctx.fillStyle = isClassic ? '#fde047' : '#0f172a';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText('MIKROTRANS JAKARTA', 256, 692);
+    ctx.restore();
+
+    // === ZONE C: REAR TAILGATE (x: 512..1024, y: 512..1024, u: 0.5..1.0, v: 0.5..1.0) ===
+    ctx.fillStyle = isClassic ? '#0ea5e9' : '#f8fbff';
+    ctx.fillRect(512, 512, 512, 255); // White Upper Tailgate
+    ctx.fillStyle = frontBot;
+    ctx.fillRect(512, 767, 512, 257); // Blue Lower Rear Gate & Bumper
+    ctx.fillStyle = isClassic ? '#dc2626' : '#f97316';
+    ctx.fillRect(512, 755, 512, 14);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(512, 769, 512, 10);
+    ctx.fillStyle = isClassic ? '#ffffff' : '#0369a1';
+    ctx.font = '900 48px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isClassic ? 'MIKROLET' : 'JakLingko', 768, 630);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText('UTAMAKAN KESELAMATAN', 768, 868);
+
     return createGLTex(gl, c, false);
   }
 

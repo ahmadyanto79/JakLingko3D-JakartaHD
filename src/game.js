@@ -41,15 +41,15 @@ window.GAME = (() => {
 
 
     const SEAT_SLOTS = [
-      { x: -0.48, y: 0.65, z:  0.42, rot:  Math.PI * 0.5 },
-      { x: -0.48, y: 0.65, z: -0.10, rot:  Math.PI * 0.5 },
-      { x: -0.48, y: 0.65, z: -0.62, rot:  Math.PI * 0.5 },
-      { x: -0.48, y: 0.65, z: -1.14, rot:  Math.PI * 0.5 },
-      { x: -0.48, y: 0.65, z: -1.56, rot:  Math.PI * 0.5 },
-      { x:  0.48, y: 0.65, z: -0.92, rot: -Math.PI * 0.5 },
-      { x:  0.48, y: 0.65, z: -1.42, rot: -Math.PI * 0.5 },
-      { x:  0.44, y: 0.66, z:  1.16, rot:  0.0 },
-      { x:  0.00, y: 0.63, z: -1.60, rot:  0.0 }
+      { x: -0.56, y: 0.62, z:  0.42, rot:  Math.PI * 0.5 },
+      { x: -0.56, y: 0.62, z: -0.10, rot:  Math.PI * 0.5 },
+      { x: -0.56, y: 0.62, z: -0.62, rot:  Math.PI * 0.5 },
+      { x: -0.56, y: 0.62, z: -1.16, rot:  Math.PI * 0.5 },
+      { x: -0.56, y: 0.62, z: -1.68, rot:  Math.PI * 0.5 },
+      { x:  0.56, y: 0.62, z: -1.04, rot: -Math.PI * 0.5 },
+      { x:  0.56, y: 0.62, z: -1.56, rot: -Math.PI * 0.5 },
+      { x:  0.44, y: 0.63, z:  1.04, rot:  0.0 },
+      { x:  0.00, y: 0.61, z: -1.78, rot:  0.0 }
     ];
 
     const PAX_NAMES = [
@@ -92,6 +92,7 @@ window.GAME = (() => {
       speed: 0, steer: 0, wheelSpin: 0,
       rpm: 820, gear: 1,
       pitch: 0, roll: 0,
+      suspVel: 0, pitchVel: 0, rollVel: 0, suspOffset: 0,
       doorOpen: false, doorSlide: 0,
       headlights: true, cabinLight: true,
       seinL: false, seinR: false,
@@ -424,6 +425,12 @@ window.GAME = (() => {
       car.z = routeData.spawnZ;
       car.yaw = routeData.spawnYaw;
       car.y = getGroundHeight(car.x, car.z);
+      car.pitch = 0;
+      car.roll = 0;
+      car.suspVel = 0;
+      car.pitchVel = 0;
+      car.rollVel = 0;
+      car.suspOffset = 0;
       clearTrafficNearPos(car.x, car.z);
       car.speed = 0;
       car.steer = 0;
@@ -431,6 +438,7 @@ window.GAME = (() => {
       car.doorSlide = 0;
       car.seinL = false;
       car.seinR = false;
+      manualSein = null;
 
       stats.onboard = [];
       transfers = [];
@@ -443,6 +451,7 @@ window.GAME = (() => {
         showToast(`Trayek Aktif: ${activeRoute.code}`, `${activeRoute.name} • Menuju ${routeData.stops[0].name}`);
       }
     }
+    let manualSein = null;
     loadRoute(0);
 
     // Input Handling
@@ -455,8 +464,16 @@ window.GAME = (() => {
       if (!keys[k]) {
         window.AUDIO.init();
         if (k === 'v') { camMode = (camMode + 1) % 4; updateCamLabel(); }
-        if (k === 'z') { car.seinL = !car.seinL; car.seinR = false; }
-        if (k === 'c') { car.seinR = !car.seinR; car.seinL = false; }
+        if (k === 'z') {
+          car.seinL = !car.seinL; car.seinR = false;
+          manualSein = car.seinL ? 'L' : null;
+          if (car.seinL) { blinkTimer = 0; blinkOn = true; }
+        }
+        if (k === 'c') {
+          car.seinR = !car.seinR; car.seinL = false;
+          manualSein = car.seinR ? 'R' : null;
+          if (car.seinR) { blinkTimer = 0; blinkOn = true; }
+        }
         if (k === 'm') { toggleModal('audioModal'); }
       }
       keys[k] = true;
@@ -721,14 +738,20 @@ window.GAME = (() => {
       return isRoadCongested(bestHoriz, bestIdx, bestPos);
     }
 
-    // Local Vehicle Space -> World Conversion
+    // Local Vehicle Space -> World Conversion (exact Roll -> Pitch -> Yaw match to mat4FromTRS!)
     function carLocalToWorld(lx, ly, lz) {
+      const cr = Math.cos(car.roll), sr = Math.sin(car.roll);
+      const x1 = lx * cr - ly * sr;
+      const y1 = lx * sr + ly * cr;
+      const cp = Math.cos(car.pitch), sp = Math.sin(car.pitch);
+      const y2 = y1 * cp - lz * sp;
+      const z2 = y1 * sp + lz * cp;
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
       const rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
       return {
-        x: car.x + rx * lx + fx * lz,
-        y: car.y + ly,
-        z: car.z + rz * lx + fz * lz
+        x: car.x + rx * x1 + fx * z2,
+        y: car.y + y2,
+        z: car.z + rz * x1 + fz * z2
       };
     }
 
@@ -741,8 +764,8 @@ window.GAME = (() => {
 
       const pSeat = carLocalToWorld(slot.x, slot.y - 0.04, slot.z);
       const pAisleSeat = carLocalToWorld(0.05, 0.36, slot.z);
-      const pDoorIn = carLocalToWorld(0.48, 0.36, 0.52);
-      const pDoorOut = carLocalToWorld(1.22, 0.05, 0.52);
+      const pDoorIn = carLocalToWorld(0.50, 0.38, 0.44);
+      const pDoorOut = carLocalToWorld(1.24, 0.05, 0.44);
       const pWait = getWaiterWorldPos(st, tr.waitSlot || 0);
 
       let x, y, z, yaw, sitFactor = 0, walkAmp = 0;
@@ -873,7 +896,7 @@ window.GAME = (() => {
       if (blinkTimer >= 0.42) {
         blinkTimer = 0;
         blinkOn = !blinkOn;
-        if ((car.seinL || car.seinR) && blinkOn) window.AUDIO.playBlinkerTick();
+        if (gameStarted && (car.seinL || car.seinR) && blinkOn) window.AUDIO.playBlinkerTick();
       }
 
       // Driving inputs
@@ -915,11 +938,13 @@ window.GAME = (() => {
           car.braking = true;
         } else {
           accel = -6.5;
+          if (car.speed > -0.25) car.braking = true;
         }
       } else {
         accel = -car.speed * 0.65;
         if (Math.abs(car.speed) < 0.08 && throttle === 0 && brake === 0) car.speed = 0;
       }
+      if (car.doorOpen && Math.abs(car.speed) < 0.25) car.braking = true;
 
       const prevSpeed = car.speed;
       car.speed = clamp(car.speed + accel * dt, maxSpeedRev, maxSpeedFwd);
@@ -942,6 +967,18 @@ window.GAME = (() => {
 
       const targetSteer = steerIn * 0.44;
       car.steer = lerp(car.steer, targetSteer, Math.min(1, dt * 9));
+      if (!manualSein) {
+        if (Math.abs(car.steer) > 0.20 && Math.abs(car.speed) > 1.2) {
+          const wantL = car.steer > 0.20;
+          const wantR = car.steer < -0.20;
+          if ((wantL && !car.seinL) || (wantR && !car.seinR)) { blinkTimer = 0; blinkOn = true; }
+          car.seinL = wantL;
+          car.seinR = wantR;
+        } else if (Math.abs(car.steer) < 0.10) {
+          car.seinL = false;
+          car.seinR = false;
+        }
+      }
       const speedFactor = clamp(Math.abs(car.speed) / 4.2, 0, 1);
       const turnDir = car.speed >= 0 ? 1 : -1;
       car.yaw += car.steer * speedFactor * 2.35 * turnDir * dt;
@@ -1014,21 +1051,37 @@ window.GAME = (() => {
       car.x = nextX;
       car.z = nextZ;
 
-      // Grounded 4-Wheel Surface Sampling
+      // Grounded 4-Wheel HiAce Spring-Damper Suspension & Uneven Surface Response
       const rightX = Math.cos(car.yaw), rightZ = -Math.sin(car.yaw);
-      const hFL = getGroundHeight(car.x + rightX * 0.74 + fwdX * 1.28, car.z + rightZ * 0.74 + fwdZ * 1.28);
-      const hFR = getGroundHeight(car.x - rightX * 0.74 + fwdX * 1.28, car.z - rightZ * 0.74 + fwdZ * 1.28);
-      const hRL = getGroundHeight(car.x + rightX * 0.74 - fwdX * 1.28, car.z + rightZ * 0.74 - fwdZ * 1.28);
-      const hRR = getGroundHeight(car.x - rightX * 0.74 - fwdX * 1.28, car.z - rightZ * 0.74 - fwdZ * 1.28);
+      const hFL = getGroundHeight(car.x + rightX * 0.76 + fwdX * 1.38, car.z + rightZ * 0.76 + fwdZ * 1.38);
+      const hFR = getGroundHeight(car.x - rightX * 0.76 + fwdX * 1.38, car.z - rightZ * 0.76 + fwdZ * 1.38);
+      const hRL = getGroundHeight(car.x + rightX * 0.76 - fwdX * 1.36, car.z + rightZ * 0.76 - fwdZ * 1.36);
+      const hRR = getGroundHeight(car.x - rightX * 0.76 - fwdX * 1.36, car.z - rightZ * 0.76 - fwdZ * 1.36);
       const avgGround = (hFL + hFR + hRL + hRR) * 0.25;
-      car.y = lerp(car.y, avgGround, Math.min(1, dt * 22));
 
       const longAccel = (car.speed - prevSpeed) / Math.max(dt, 0.001);
-      const targetPitch = clamp(-longAccel * 0.0024 + ((hRL + hRR) - (hFL + hFR)) * 0.14, -0.06, 0.06);
-      const targetRoll = clamp(car.steer * car.speed * 0.0065 + ((hFR + hRR) - (hFL + hRL)) * 0.14, -0.07, 0.07);
-      car.pitch = lerp(car.pitch, targetPitch, Math.min(1, dt * 9));
-      car.roll = lerp(car.roll, targetRoll, Math.min(1, dt * 9));
-      car.wheelSpin += (car.speed / 0.31) * dt;
+      const roadPitch = ((hRL + hRR) - (hFL + hFR)) * 0.24;
+      const targetPitch = clamp(-longAccel * 0.0028 + roadPitch, -0.075, 0.075);
+      // Note: +roll raises +X (left) side; left track higher or left turn leans right outside -> +roll!
+      const roadRoll = ((hFL + hRL) - (hFR + hRR)) * 0.28;
+      const targetRoll = clamp(car.steer * car.speed * 0.0072 + roadRoll, -0.085, 0.085);
+
+      const subDt = dt * 0.5;
+      const kY = 88.0, cY = 8.4;
+      const kAng = 115.0, cAng = 9.8;
+      for (let s = 0; s < 2; s++) {
+        car.suspVel += (kY * (avgGround - car.y) - cY * car.suspVel) * subDt;
+        car.y += car.suspVel * subDt;
+        car.pitchVel += (kAng * (targetPitch - car.pitch) - cAng * car.pitchVel) * subDt;
+        car.pitch += car.pitchVel * subDt;
+        car.rollVel += (kAng * (targetRoll - car.roll) - cAng * car.rollVel) * subDt;
+        car.roll += car.rollVel * subDt;
+      }
+      car.suspOffset = clamp(car.y - avgGround, -0.085, 0.095);
+      car.y = avgGround + car.suspOffset;
+      car.pitch = clamp(car.pitch, -0.085, 0.085);
+      car.roll = clamp(car.roll, -0.095, 0.095);
+      car.wheelSpin += (car.speed / 0.32) * dt;
       car.doorSlide = lerp(car.doorSlide, car.doorOpen ? 1.0 : 0.0, Math.min(1, dt * 6));
 
       // Particle Helper: Exhaust Smoke (kind=0), Wet Spray Mist (kind=1), Water Splash/Fountain Droplets (kind=2)
@@ -1045,11 +1098,11 @@ window.GAME = (() => {
       if (exhaustSpawnT <= 0) {
         const revving = throttle > 0.2 || car.rpm > 2100;
         exhaustSpawnT = revving ? (throttle > 0.5 ? 0.06 : 0.11) : 0.34;
-        const exX = car.x - rightX * 0.56 - fwdX * 2.24;
-        const exZ = car.z - rightZ * 0.56 - fwdZ * 2.24;
+        const exX = car.x - rightX * 0.56 - fwdX * 2.25;
+        const exZ = car.z - rightZ * 0.56 - fwdZ * 2.25;
         const spdBack = revving ? (2.0 + throttle * 2.4) : 1.1;
         emitParticle(
-          exX, car.y + 0.24, exZ,
+          exX, car.y + 0.22, exZ,
           -fwdX * spdBack + (Math.random() - 0.5) * 0.45,
           0.38 + Math.random() * 0.34,
           -fwdZ * spdBack + (Math.random() - 0.5) * 0.45,
@@ -1068,7 +1121,7 @@ window.GAME = (() => {
         const wetStrength = Math.max(wetness, rainLevel * 0.9);
         const dirS = car.speed >= 0 ? -1 : 1;
         const speedNorm = clamp(Math.abs(car.speed) / 13.5, 0.28, 1.0);
-        const wheelOffsets = [[-0.74, 1.28], [0.74, 1.28], [-0.74, -1.28], [0.74, -1.28]];
+        const wheelOffsets = [[-0.76, 1.38], [0.76, 1.38], [-0.76, -1.36], [0.76, -1.36]];
         for (let wi = 0; wi < wheelOffsets.length; wi++) {
           const [wxOff, wzOff] = wheelOffsets[wi];
           const sx = car.x + rightX * wxOff + fwdX * wzOff;
@@ -1533,9 +1586,11 @@ window.GAME = (() => {
         camPos[2] = lerp(camPos[2], desZ, Math.min(1, dt * 9));
         camTarget = [car.x + fx * 1.0, car.y + 0.92, car.z + fz * 1.0];
       } else if (camMode === 2) {
-        // Cockpit inside right-side driver seat (ahead of headrest, clear windshield view!)
-        camPos = [car.x - rx * 0.42 + fx * 1.12, car.y + 1.44, car.z - rz * 0.42 + fz * 1.12];
-        camTarget = [car.x - rx * 0.42 + fx * 14.0, car.y + 1.24, car.z - rz * 0.42 + fz * 14.0];
+        // Cockpit inside right-side driver seat: frames backlit dials, moving steering wheel & wide windshield!
+        const eye = carLocalToWorld(-0.42, 1.44, 0.90);
+        const look = carLocalToWorld(-0.38, 1.00, 4.2);
+        camPos = [eye.x, eye.y, eye.z];
+        camTarget = [look.x, look.y, look.z];
       } else {
         camPos = [
           car.x + Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist,
@@ -1724,7 +1779,7 @@ window.GAME = (() => {
         opaque.push({ mesh: meshEW, model: mat4FromTRS(new Float32Array(16), inter.lampEW[0], inter.lampEW[1], inter.lampEW[2], 0, Math.PI * 0.5, 0) });
       }
 
-      // 2. Player JakLingko Angkot + Realistic Pramudi Driver + Animated Passengers
+      // 2. Player JakLingko Compact HiAce Minibus + Realistic Pramudi Driver + Animated Passengers
       const mBody = mat4FromTRS(mPool[0], car.x, car.y, car.z, car.pitch, car.yaw, car.roll);
       opaque.push({ mesh: angkotMeshes.body, model: mBody, tex: liveryTex, isVehicle: true, doubleSided: true });
       opaque.push({ mesh: angkotMeshes.trim, model: mBody, tex: null, isVehicle: true, doubleSided: true });
@@ -1735,43 +1790,45 @@ window.GAME = (() => {
 
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
       const rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
-      const slideOff = -car.doorSlide * 0.92;
-      const mDoor = mat4FromTRS(mPool[1], car.x + fx * slideOff, car.y, car.z + fz * slideOff, car.pitch, car.yaw, car.roll);
+      const slideBack = -car.doorSlide * 0.96;
+      const slideOut = Math.min(1, car.doorSlide * 3.5) * 0.045;
+      const doorOrigin = carLocalToWorld(slideOut, 0, slideBack);
+      const mDoor = mat4FromTRS(mPool[1], doorOrigin.x, doorOrigin.y, doorOrigin.z, car.pitch, car.yaw, car.roll);
       opaque.push({ mesh: angkotMeshes.door, model: mDoor, tex: liveryTex, isVehicle: true, doubleSided: true });
       shadowCasters.push({ mesh: angkotMeshes.door, model: mDoor });
 
-      const swX = car.x - rx * 0.42 + fx * 1.48;
-      const swZ = car.z - rz * 0.42 + fz * 1.48;
-      const mSteer = mat4FromTRS(mPool[2], swX, car.y + 1.04, swZ, 0.42, car.yaw, car.steer * 3.8);
+      const swPos = carLocalToWorld(-0.42, 1.06, 1.40);
+      const mSteer = mat4FromTRS(mPool[2], swPos.x, swPos.y, swPos.z, car.pitch - 0.46, car.yaw, car.roll - car.steer * 4.4);
       opaque.push({ mesh: angkotMeshes.steer, model: mSteer, isVehicle: true });
 
-      const wpL = carLocalToWorld(-0.52, 1.20, 1.885);
-      const wpR = carLocalToWorld( 0.06, 1.20, 1.885);
-      const mWipL = mat4FromTRS(mPool[8], wpL.x, wpL.y, wpL.z, car.pitch - 0.45, car.yaw, car.roll - wiperAngle);
-      const mWipR = mat4FromTRS(mPool[9], wpR.x, wpR.y, wpR.z, car.pitch - 0.45, car.yaw, car.roll - wiperAngle);
+      const wpL = carLocalToWorld(-0.50, 1.18, 1.66);
+      const wpR = carLocalToWorld( 0.08, 1.18, 1.66);
+      const mWipL = mat4FromTRS(mPool[8], wpL.x, wpL.y, wpL.z, car.pitch - 0.52, car.yaw, car.roll - wiperAngle);
+      const mWipR = mat4FromTRS(mPool[9], wpR.x, wpR.y, wpR.z, car.pitch - 0.52, car.yaw, car.roll - wiperAngle);
       opaque.push({ mesh: angkotMeshes.wiper, model: mWipL, isVehicle: true });
       opaque.push({ mesh: angkotMeshes.wiper, model: mWipR, isVehicle: true });
 
       if (car.headlights) opaque.push({ mesh: angkotMeshes.headMesh, model: mBody, isVehicle: true });
       if (car.braking || car.headlights) opaque.push({ mesh: angkotMeshes.tailMesh, model: mBody, isVehicle: true });
+      if (car.braking && angkotMeshes.brakeMesh) opaque.push({ mesh: angkotMeshes.brakeMesh, model: mBody, isVehicle: true });
       if (car.seinL && blinkOn) opaque.push({ mesh: angkotMeshes.seinL, model: mBody, isVehicle: true });
       if (car.seinR && blinkOn) opaque.push({ mesh: angkotMeshes.seinR, model: mBody, isVehicle: true });
 
       const wheelSpec = [
-        [ 0.74, 1.28, car.steer], [-0.74, 1.28, car.steer],
-        [ 0.74, -1.28, 0],        [-0.74, -1.28, 0]
+        [ 0.76,  1.38, car.steer], [-0.76,  1.38, car.steer],
+        [ 0.76, -1.36, 0],         [-0.76, -1.36, 0]
       ];
       wheelSpec.forEach(([lx, lz, wst], wi) => {
         const wx = car.x + rx * lx + fx * lz;
         const wz = car.z + rz * lx + fz * lz;
-        const wy = getGroundHeight(wx, wz) + 0.31;
+        const wy = getGroundHeight(wx, wz) + 0.32;
         const mWheel = mat4FromTRS(mPool[3 + wi], wx, wy, wz, car.wheelSpin, car.yaw + wst, 0);
         opaque.push({ mesh: angkotMeshes.wheel, model: mWheel, isVehicle: true });
         shadowCasters.push({ mesh: angkotMeshes.wheel, model: mWheel });
       });
 
       // Realistic Driver Seated in Cockpit!
-      const drvPos = carLocalToWorld(-0.42, 0.65, 1.16);
+      const drvPos = carLocalToWorld(-0.42, 0.62, 1.06);
       charLib.renderHuman(opaque, shadowCasters, {
         x: drvPos.x, y: drvPos.y, z: drvPos.z,
         yaw: car.yaw, pitch: car.pitch, roll: car.roll,
@@ -1813,9 +1870,11 @@ window.GAME = (() => {
         });
       });
 
-      const mShadow = mat4FromTRS(mPool[7], car.x, car.y + 0.004, car.z, 0, car.yaw, 0);
+      const shadowY = getGroundHeight(car.x, car.z) + 0.004;
+      const mShadow = mat4FromTRS(mPool[7], car.x, shadowY, car.z, 0, car.yaw, 0);
       trans.push({ mesh: angkotMeshes.contactQuad, model: mShadow, tex: shadowTex, doubleSided: true });
       trans.push({ mesh: angkotMeshes.glass, model: mBody, doubleSided: true });
+      if (angkotMeshes.doorGlass) trans.push({ mesh: angkotMeshes.doorGlass, model: mDoor, doubleSided: true });
 
       // 3. Route Halte Shelters (Flush on Sidewalk, Facing Road!), Waiting Citizens, & Bay Markings
       if (routeData) {
@@ -1935,17 +1994,20 @@ window.GAME = (() => {
       const atm = renderer.evalAtmosphere(clockHour, rainLevel);
       const darkBoost = Math.max(atm.nightFactor, rainLevel * 0.65);
       const headPower = car.headlights ? (0.14 + darkBoost * 3.35) : 0.0;
-      const headPosL = [car.x + rx * 0.60 + fx * 2.06, car.y + 0.76, car.z + rz * 0.60 + fz * 2.06];
-      const headPosR = [car.x - rx * 0.60 + fx * 2.06, car.y + 0.76, car.z - rz * 0.60 + fz * 2.06];
-      const headDir  = [fx, -0.14, fz];
-      const cabinPos = [car.x - fx * 0.15, car.y + 1.62, car.z - fz * 0.15];
+      const hl = carLocalToWorld( 0.63, 0.86, 2.22);
+      const hr = carLocalToWorld(-0.63, 0.86, 2.22);
+      const cabC = carLocalToWorld(0.0, 1.56, -0.22);
+      const headPosL = [hl.x, hl.y, hl.z];
+      const headPosR = [hr.x, hr.y, hr.z];
+      const headDir  = [fx, -0.14 - Math.sin(car.pitch), fz];
+      const cabinPos = [cabC.x, cabC.y, cabC.z];
       const cabinPower = car.cabinLight ? (0.85 + darkBoost * 1.15) : 0.0;
 
       renderer.render({
         time: totalTime,
         camPos,
         camTarget,
-        fov: camMode === 2 ? 1.12 : 0.92,
+        fov: camMode === 2 ? 1.26 : 0.92,
         clockHour,
         rainLevel,
         wetness,
@@ -1970,10 +2032,21 @@ window.GAME = (() => {
       isRaining,
       headlights: car.headlights,
       doorOpen: car.doorOpen,
+      braking: car.braking,
+      seinL: car.seinL,
+      seinR: car.seinR,
+      steer: car.steer,
+      wheelSpin: car.wheelSpin,
+      speed: car.speed,
+      pitch: car.pitch,
+      roll: car.roll,
+      suspOffset: car.suspOffset,
+      camMode,
       trafficCount: traffic.length,
       elevatedTrafficCount: traffic.filter(v => v.elevated).length,
       particlesCount: exhaustParticles.length,
       carX: car.x,
+      carY: car.y,
       carZ: car.z,
       activeRouteCode: activeRoute?.code
     });

@@ -44,7 +44,13 @@ window.CITY = (() => {
       if (b.axis === 'z' && dx < 7.2 && dz < 0.85) return 0.08 * Math.cos((dz / 0.85) * Math.PI * 0.5);
       if (b.axis === 'x' && dz < 7.2 && dx < 0.85) return 0.08 * Math.cos((dx / 0.85) * Math.PI * 0.5);
     }
-    if (isOnMainRoad(x, z)) return 0.0;
+    if (isOnMainRoad(x, z)) {
+      const waveA = 0.016 * Math.max(0, Math.sin(x * 0.24 + z * 0.19));
+      const waveB = 0.014 * Math.max(0, Math.cos(x * 0.41 - z * 0.33));
+      const seamZ = Math.pow(Math.max(0, Math.sin(z * 0.52 + x * 0.08)), 6) * 0.022;
+      const seamX = Math.pow(Math.max(0, Math.sin(x * 0.52 - z * 0.09)), 6) * 0.018;
+      return waveA + waveB + seamZ + seamX;
+    }
     return CURB_Y;
   }
 
@@ -105,34 +111,39 @@ window.CITY = (() => {
     const leafMat    = { texId: 7, rough: 0.88, metal: 0.0 };
     const grassMat   = { texId: 9, rough: 0.90, metal: 0.0, aoTop: 0.90, aoBot: 0.45 };
 
-    // 1. Base City Ground Plane & Asphalt Roads (Lush texId 9 turf replacing flat green!)
-    roadBaseMesh.addBox(0, -0.06, 0, 1280, 0.10, 1280, [0.14, 0.26, 0.08], { ...grassMat, aoTop: 0.88, aoBot: 0.5 });
+    // 1. Base City Ground Plane & Subdivided Asphalt Roads (15cm clear below asphalt -> zero Z-fighting!)
+    roadBaseMesh.addBox(0, -0.25, 0, 1280, 0.20, 1280, [0.14, 0.26, 0.08], { ...grassMat, aoTop: 0.88, aoBot: 0.5 });
 
+    const roadSegs = [-520, -312, -104, 104, 312, 520];
     for (let g of GRID) {
-      // North-South Road (normal strictly +Y = CCW: [-X,+Z] -> [+X,+Z] -> [+X,-Z] -> [-X,-Z])
-      roadBaseMesh.addQuad(
-        [g - ROAD_HALF, 0.002, 520], [g + ROAD_HALF, 0.002, 520],
-        [g + ROAD_HALF, 0.002, -520], [g - ROAD_HALF, 0.002, -520],
-        [0, 1, 0], [[0, 0], [1, 0], [1, 40], [0, 40]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
-      );
-      // East-West Road (+Y CCW)
-      roadBaseMesh.addQuad(
-        [-520, 0.001, g + ROAD_HALF], [520, 0.001, g + ROAD_HALF],
-        [520, 0.001, g - ROAD_HALF], [-520, 0.001, g - ROAD_HALF],
-        [0, 1, 0], [[0, 0], [40, 0], [40, 1], [0, 1]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
-      );
+      for (let s = 0; s < roadSegs.length - 1; s++) {
+        const a = roadSegs[s], b = roadSegs[s + 1];
+        const v0 = (a + 520) / 26.0, v1 = (b + 520) / 26.0;
+        // North-South Road (normal strictly +Y = CCW)
+        roadBaseMesh.addQuad(
+          [g - ROAD_HALF, 0.003, b], [g + ROAD_HALF, 0.003, b],
+          [g + ROAD_HALF, 0.003, a], [g - ROAD_HALF, 0.003, a],
+          [0, 1, 0], [[0, v1], [1, v1], [1, v0], [0, v0]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
+        );
+        // East-West Road (+Y CCW)
+        roadBaseMesh.addQuad(
+          [a, 0.001, g + ROAD_HALF], [b, 0.001, g + ROAD_HALF],
+          [b, 0.001, g - ROAD_HALF], [a, 0.001, g - ROAD_HALF],
+          [0, 1, 0], [[v0, 0], [v1, 0], [v1, 1], [v0, 1]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
+        );
+      }
 
       for (let seg = -490; seg <= 490; seg += 14) {
         let insideInter = false;
         for (let g2 of GRID) if (Math.abs(seg - g2) < 12) insideInter = true;
         if (insideInter) continue;
-        roadBaseMesh.addBox(g, 0.006, seg, 0.22, 0.008, 12.0, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadBaseMesh.addBox(g - 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadBaseMesh.addBox(g + 4.0, 0.006, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g, 0.011, seg, 0.22, 0.008, 12.0, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g - 4.0, 0.011, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(g + 4.0, 0.011, seg, 0.14, 0.008, 4.5, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
 
-        roadBaseMesh.addBox(seg, 0.005, g, 12.0, 0.008, 0.22, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadBaseMesh.addBox(seg, 0.005, g - 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
-        roadBaseMesh.addBox(seg, 0.005, g + 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.009, g, 12.0, 0.008, 0.22, [0.88, 0.68, 0.10], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.009, g - 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
+        roadBaseMesh.addBox(seg, 0.009, g + 4.0, 4.5, 0.008, 0.14, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9, rough: 0.6 });
       }
     }
 
@@ -142,10 +153,10 @@ window.CITY = (() => {
       for (let iz = 0; iz < GRID.length; iz++) {
         const gx = GRID[ix], gz = GRID[iz];
         for (let s = -6; s <= 6; s += 1.6) {
-          roadBaseMesh.addBox(gx + s, 0.007, gz - 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadBaseMesh.addBox(gx + s, 0.007, gz + 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadBaseMesh.addBox(gx - 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
-          roadBaseMesh.addBox(gx + 10.2, 0.007, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + s, 0.012, gz - 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + s, 0.012, gz + 10.2, 0.75, 0.008, 2.8, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx - 10.2, 0.012, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
+          roadBaseMesh.addBox(gx + 10.2, 0.012, gz + s, 2.8, 0.008, 0.75, [0.88, 0.90, 0.92], { aoTop: 1.0, aoBot: 0.9 });
         }
         [[gx - 9.8, gz - 9.8, 1], [gx + 9.8, gz + 9.8, -1]].forEach(([px, pz, dir]) => {
           roadBaseMesh.addCylinder(px, 0.35, pz, 0.20, 0.25, 0.48, 8, 'y', [0.46, 0.20, 0.09], rustMat);

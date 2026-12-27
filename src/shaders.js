@@ -768,7 +768,7 @@ void main() {
 
   float outAlpha = 1.0;
   if (abs(matType - 4.0) < 0.2) {
-    outAlpha = mix(0.22, 0.74, pow(max(1.0 - NdotV, 0.0001), 2.1));
+    outAlpha = mix(0.14, 0.54, pow(max(1.0 - NdotV, 0.0001), 2.2));
   } else if (abs(matType - 7.0) < 0.2) {
     outAlpha = clamp(vExtra.z, 0.0, 0.85);
     color = mix(uSkyColor, vColor, 0.55) * 0.82;
