@@ -1,0 +1,20 @@
+{
+  "name": "jaklingko-3d-jakarta",
+  "version": "1.0.0",
+  "description": "Game Simulator Angkot JakLingko Mikrotrans 3D HD dengan 99 rute resmi DKI Jakarta, grafik PBR WebGL2, dan audio prosedural.",
+  "scripts": {
+    "dev": "python3 -m http.server 8765 --bind 127.0.0.1",
+    "test": "node scripts/test.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "python3 -m http.server 4173 --directory dist --bind 127.0.0.1"
+  },
+  "keywords": [
+    "jaklingko",
+    "mikrotrans",
+    "angkot-3d",
+    "jakarta",
+    "webgl2",
+    "simulator"
+  ],
+  "license": "MIT"
+}
