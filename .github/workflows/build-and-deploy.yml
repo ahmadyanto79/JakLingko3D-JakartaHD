@@ -2,9 +2,9 @@ name: Build & Deploy Web App (GitHub Pages)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, setup-game ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, setup-game ]
   workflow_dispatch:
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
           path: dist/
 
   deploy:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/setup-game')
     needs: build
     runs-on: ubuntu-latest
     environment:

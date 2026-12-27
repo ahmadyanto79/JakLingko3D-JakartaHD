@@ -2,7 +2,7 @@ name: Build Android APK via GitHub Actions
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, setup-game ]
     tags:
       - "v*"
   workflow_dispatch:
