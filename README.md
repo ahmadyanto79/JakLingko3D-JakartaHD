@@ -16,17 +16,14 @@ Simulator mengemudi angkot **Mikrotrans JakLingko 3D** dengan **99 rute resmi DK
 ## Cara Build & Deploy Lewat GitHub
 
 ### 1. Build Web / PWA & Deploy Otomatis ke GitHub Pages
-Workflow [`.github/workflows/build-and-deploy.yml`](.github/workflows/build-and-deploy.yml) berjalan otomatis setiap kali ada `push` ke branch `main`:
-1. Buka **Settings → Pages → Build and deployment → Source: GitHub Actions** di repositori GitHub Anda.
-2. Push kode ini ke GitHub (`git push -u origin main`).
-3. GitHub Actions akan menjalankan `npm test` dan `npm run build`, mengunggah artefak build `jaklingko-3d-web-build`, lalu mempublikasikan game ke URL GitHub Pages (bisa langsung di-install sebagai **PWA** di HP Android/Desktop).
+Workflow [`.github/workflows/build-and-deploy.yml`](.github/workflows/build-and-deploy.yml) berjalan otomatis setiap kali ada `push` ke branch `main`/`master`:
+1. Job `build` selalu menjalankan `npm test` + `npm run build` dan mengunggah artefak **`jaklingko-3d-web-build`** (berlaku untuk repositori *Public* maupun *Private*).
+2. Jika ingin langsung tayang di **GitHub Pages**, pastikan repositori berstatus **Public** (untuk akun GitHub Free) dan aktifkan **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
-### 2. Build APK Android Langsung dari GitHub
-Workflow [`.github/workflows/build-android-apk.yml`](.github/workflows/build-android-apk.yml) dapat menghasilkan file **`app-debug.apk`** langsung di server GitHub:
-1. Buka tab **Actions** di repositori GitHub Anda.
-2. Pilih workflow **Build Android APK via GitHub Actions**.
-3. Klik **Run workflow** (atau push tag versi misalnya `git tag v1.0.0 && git push --tags`).
-4. Setelah selesai, unduh file APK pada bagian **Artifacts → `jaklingko-3d-android-apk`**.
+### 2. Build APK Android Otomatis di GitHub
+Workflow [`.github/workflows/build-android-apk.yml`](.github/workflows/build-android-apk.yml) berjalan otomatis setiap kali ada `push` ke branch `main`/`master` (atau klik **Run workflow** di tab **Actions**):
+1. Menggunakan **Node.js 22**, **Java 17**, **Android SDK**, dan **Capacitor 6** untuk mem-build file APK di server GitHub.
+2. Setelah workflow selesai hijau (`✅`), buka run tersebut lalu unduh file **`JakLingko-3D-Jakarta.apk`** pada bagian **Artifacts → `jaklingko-3d-android-apk`**.
 
 ## Menjalankan & Build Secara Lokal
 ```bash
