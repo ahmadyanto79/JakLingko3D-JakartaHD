@@ -1,7 +1,7 @@
 {
-  "name": "jaklingko-3d-jakarta",
+  "name": "virjaklingko3d",
   "version": "1.0.0",
-  "description": "Game Simulator Angkot JakLingko Mikrotrans 3D HD dengan 99 rute resmi DKI Jakarta, grafik PBR WebGL2, dan audio prosedural.",
+  "description": "VirJakLingko3D: Game Simulator Angkot Mikrotrans Jakarta 3D HD dengan 99 rute resmi DKI Jakarta, grafik PBR WebGL2, dan audio prosedural.",
   "scripts": {
     "dev": "python3 -m http.server 8765 --bind 127.0.0.1",
     "test": "node scripts/test.mjs",

@@ -50,10 +50,10 @@ for (let i = 0; i < routes.length; i++) {
   }
 }
 
-// Verify GLSL #version 300 es headers & required rain shaders in shaders.js
+// Verify GLSL #version 300 es headers & required rain/smoke shaders in shaders.js
 const shaderCtx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'src/shaders.js'), 'utf8'), shaderCtx);
-for (const reqShader of ['SHADOW_VERT', 'SKY_VERT', 'SKY_FRAG', 'PBR_VERT', 'PBR_FRAG', 'RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG']) {
+for (const reqShader of ['SHADOW_VERT', 'SKY_VERT', 'SKY_FRAG', 'PBR_VERT', 'PBR_FRAG', 'RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'SMOKE_VERT', 'SMOKE_FRAG']) {
   if (!shaderCtx.window.SHADERS[reqShader]) throw new Error(`Missing shader ${reqShader}`);
 }
 for (const [k, v] of Object.entries(shaderCtx.window.SHADERS)) {
@@ -62,10 +62,12 @@ for (const [k, v] of Object.entries(shaderCtx.window.SHADERS)) {
   }
 }
 
-// Runtime WebGL2 Simulation Test: 24h Pagi->Siang->Sore->Malam, Rain/Puddles, Non-Teleporting Umbrellas, Wipers
-let instancedDrawCount = 0;
+// Runtime WebGL2 Simulation Test: 24h Sun/Moon/Stars Cycle, Infrequent Rain -> Becek -> Dry, Exhaust Smoke & Anti-Phasing Traffic
+let rainInstDraws = 0;
+let smokeInstDraws = 0;
 let uniformMatrixCount = 0;
 let matrixNanErrors = 0;
+let activeProgTag = '';
 const stubCtx2D = new Proxy({
   createLinearGradient: () => ({ addColorStop() {} }),
   createRadialGradient: () => ({ addColorStop() {} }),
@@ -80,9 +82,23 @@ const stubCtx2D = new Proxy({
 });
 const stubGL = new Proxy({}, {
   get(_, prop) {
-    if (prop === 'createShader' || prop === 'createProgram' || prop === 'createBuffer' || prop === 'createVertexArray' || prop === 'createTexture' || prop === 'createFramebuffer' || prop === 'getUniformLocation') return () => ({});
+    if (prop === 'createShader') return () => ({ src: '' });
+    if (prop === 'shaderSource') return (s, src) => { if (s) s.src = src; };
+    if (prop === 'createProgram') return () => ({ tag: '' });
+    if (prop === 'attachShader') return (prog, sh) => {
+      if (prog && sh?.src) {
+        if (sh.src.includes('aInst0')) prog.tag = 'SMOKE';
+        else if (sh.src.includes('streakLen')) prog.tag = 'RAIN';
+        else if (sh.src.includes('onRoadHeight')) prog.tag = 'SPLASH';
+      }
+    };
+    if (prop === 'useProgram') return (prog) => { activeProgTag = prog?.tag || ''; };
+    if (prop === 'createBuffer' || prop === 'createVertexArray' || prop === 'createTexture' || prop === 'createFramebuffer' || prop === 'getUniformLocation') return () => ({});
     if (prop === 'getShaderParameter' || prop === 'getProgramParameter' || prop === 'getExtension') return () => true;
-    if (prop === 'drawArraysInstanced') return (_mode, _first, _count, primCount) => { instancedDrawCount += primCount; };
+    if (prop === 'drawArraysInstanced') return (_mode, _first, _count, primCount) => {
+      if (activeProgTag === 'RAIN') rainInstDraws += primCount;
+      else if (activeProgTag === 'SMOKE') smokeInstDraws += primCount;
+    };
     if (prop === 'uniformMatrix4fv') return (_loc, _tr, data) => {
       uniformMatrixCount++;
       for (let i = 0; i < data.length; i++) if (!Number.isFinite(data[i])) matrixNanErrors++;
@@ -128,32 +144,48 @@ for (const file of srcFiles) {
 simCtx.window.GAME.startApp();
 if (typeof rafCb !== 'function') throw new Error('startApp did not schedule renderFrame');
 
-// Run frames cleanly through Pagi -> Siang -> Sore -> Malam AND Dry -> Rain -> Dry!
+// Verify astronomical solar & lunar trajectories across 24h
+const renderer = simCtx.window.RENDERER.createRenderer(mkEl('test-gl'));
+const noonAtm = renderer.evalAtmosphere(12.0, 0);
+const midnightAtm = renderer.evalAtmosphere(0.0, 0);
+if (noonAtm.trueSunDir[1] < 0.8 || midnightAtm.moonDir[1] < 0.8) {
+  throw new Error(`Invalid sun/moon zenith vectors: noonSunY=${noonAtm.trueSunDir[1]}, midMoonY=${midnightAtm.moonDir[1]}`);
+}
+
+// Run 4400 frames (220s @ 50ms): verifies initial clear stretch, infrequent rain, post-rain Becek -> Cerah drying, & exhaust smoke!
 const seenPeriods = new Set();
 let maxRainInstanced = 0;
+let initialDryFrames = 0;
 let sawRainState = false;
+let sawBecekAfterRain = false;
 let sawDryAfterRain = false;
 let sawIntermediateCanopyDraw = false;
 let simMs = 0;
-for (let f = 0; f < 3400; f++) {
+for (let f = 0; f < 4400; f++) {
   simMs += 50;
-  const beforeInst = instancedDrawCount;
+  const beforeRain = rainInstDraws;
   rafCb(simMs);
-  const deltaInst = instancedDrawCount - beforeInst;
-  if (deltaInst > maxRainInstanced) maxRainInstanced = deltaInst;
+  const deltaRain = rainInstDraws - beforeRain;
+  if (deltaRain > maxRainInstanced) maxRainInstanced = deltaRain;
+  if (!sawRainState && deltaRain === 0) initialDryFrames++;
   const btnTxt = elements.btnTime?.textContent || '';
   for (const p of ['Pagi', 'Siang', 'Sore', 'Malam']) if (btnTxt.includes(p)) seenPeriods.add(p);
   const wTxt = elements.btnWeather?.textContent || '';
   if (wTxt.includes('Hujan')) sawRainState = true;
-  if (sawRainState && deltaInst === 0) sawDryAfterRain = true;
-  if (deltaInst > 180 && deltaInst < 1800) sawIntermediateCanopyDraw = true;
+  if (sawRainState && wTxt.includes('Becek')) sawBecekAfterRain = true;
+  if (sawRainState && deltaRain === 0 && wTxt.includes('Cerah')) sawDryAfterRain = true;
+  if (deltaRain > 180 && deltaRain < 1800) sawIntermediateCanopyDraw = true;
 }
 if (matrixNanErrors > 0) throw new Error(`Detected ${matrixNanErrors} NaN matrix elements during simulation!`);
-if (maxRainInstanced < 500 || !sawRainState || !sawDryAfterRain || !sawIntermediateCanopyDraw) {
-  throw new Error(`Expected smooth dry->rain->dry transitions (maxInst=${maxRainInstanced}, sawRain=${sawRainState}, dryAfter=${sawDryAfterRain})`);
+if (initialDryFrames < 1200) throw new Error(`Rain started too early! Expected rare initial dry stretch >= 60s (${initialDryFrames} frames)`);
+if (maxRainInstanced < 500 || !sawRainState || !sawBecekAfterRain || !sawDryAfterRain || !sawIntermediateCanopyDraw) {
+  throw new Error(`Expected infrequent dry->rain->Becek->dry cycle (maxRain=${maxRainInstanced}, sawRain=${sawRainState}, becek=${sawBecekAfterRain}, dryAfter=${sawDryAfterRain})`);
+}
+if (smokeInstDraws < 1000) {
+  throw new Error(`Expected continuous instanced vehicle exhaust smoke draws, got ${smokeInstDraws}`);
 }
 for (const reqP of ['Pagi', 'Siang', 'Sore', 'Malam']) {
   if (!seenPeriods.has(reqP)) throw new Error(`Automatic 24h cycle did not visit period: ${reqP}`);
 }
 
-console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h auto-cycle (${[...seenPeriods].join('/')}), dry->rain->dry (${maxRainInstanced} max rain inst), ${uniformMatrixCount} matrix checks, 0 NaNs.`);
+console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), infrequent rain (${initialDryFrames} dry frames -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} exhaust smoke inst, ${uniformMatrixCount} matrix checks, 0 NaNs.`);

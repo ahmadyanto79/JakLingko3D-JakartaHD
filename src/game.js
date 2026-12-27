@@ -37,10 +37,6 @@ window.GAME = (() => {
     const trafficMeshes = buildTrafficMeshes(gl);
     const charLib = buildCharacterLibrary(gl);
 
-    // Exhaust Smoke & Wet Tire Mist Mesh
-    const puffMb = new window.MESHES.MeshBuilder();
-    puffMb.addBox(0, 0, 0, 0.34, 0.34, 0.34, [0.82, 0.84, 0.86], { matType: 7, bumpScale: 0.44 });
-    const puffMesh = puffMb.build(gl);
 
     const SEAT_SLOTS = [
       { x: -0.48, y: 0.65, z:  0.42, rot:  Math.PI * 0.5 },
@@ -121,11 +117,11 @@ window.GAME = (() => {
     let orbitPitch = 0.24;
     let orbitDist = 7.4;
 
-    // Automatic Time-of-Day (Pagi -> Siang -> Sore -> Malam) & Rain/Wetness Cycle
+    // Automatic Time-of-Day (Pagi -> Siang -> Sore -> Malam) & Rare Rain/Puddle Cycle
     let clockHour = 7.35;       // Begins at crisp 07:21 Pagi Jakarta
     let autoTime = true;
     let isRaining = false;
-    let rainPhaseTimer = 11.0;  // 11s sunny morning first, then automatic Jakarta tropical rain kicks in!
+    let rainPhaseTimer = 86.0 + Math.random() * 24.0; // Mostly sunny/clear Jakarta, occasional rain!
     let rainLevel = 0.0;
     let wetness = 0.0;
     let wiperPhase = 0.0;
@@ -135,6 +131,7 @@ window.GAME = (() => {
     let exhaustParticles = [];
     let exhaustSpawnT = 0;
     let spraySpawnT = 0;
+    let sprayAiSpawnT = 0;
     let blinkTimer = 0;
     let blinkOn = false;
     let toastTimer = 0;
@@ -199,7 +196,7 @@ window.GAME = (() => {
     }
     initWargaCrowd();
 
-    // === POPULATE DENSE JAKARTA TRAFFIC ("PADATI KENDARAAN: MACET vs LANCAR") ===
+    // === POPULATE DENSE JAKARTA TRAFFIC ("PULUHAN KENDARAAN: MACET vs LANCAR, ANTI-TEMBUS") ===
     const CAR_PAINTS = [
       [0.78, 0.80, 0.84], // Silver Metallic (Avanza/Innova)
       [0.92, 0.93, 0.95], // Pearl White
@@ -217,16 +214,42 @@ window.GAME = (() => {
       [0.12, 0.32, 0.64], // Vario Blue
       [0.22, 0.46, 0.34]  // Green
     ];
-    const TRAFFIC_POOL = [
-      'mpv', 'mpv', 'sedan', 'motorOjol', 'suv', 'motorMatik', 'mpv', 'sedan',
-      'motorOjolBonceng', 'jaklingkoAI', 'pickup', 'motorOjol', 'suv', 'busTJ'
+    const CAR_POOL = [
+      'mpv', 'mpv', 'sedan', 'suv', 'jaklingkoAI', 'pickup', 'mpv', 'sedan', 'suv', 'busTJ'
     ];
+    const MOTOR_POOL = ['motorOjol', 'motorMatik', 'motorOjolBonceng', 'motorOjol'];
 
     const traffic = [];
     function vehicleSpec(type) {
-      if (type === 'busTJ') return { halfL: 4.3, radius: 1.5, isMotor: false };
-      if (type.startsWith('motor')) return { halfL: 0.95, radius: 0.45, isMotor: true };
-      return { halfL: 2.25, radius: 1.05, isMotor: false };
+      if (type === 'busTJ') return { halfL: 4.35, halfW: 1.22, radius: 1.65, isMotor: false, tailX: -0.76, tailY: 0.34, tailZ: -4.22, smokeScale: 1.35 };
+      if (type.startsWith('motor')) return { halfL: 0.98, halfW: 0.42, radius: 0.55, isMotor: true, tailX: 0.20, tailY: 0.28, tailZ: -0.78, smokeScale: 0.60 };
+      if (type === 'pickup') return { halfL: 2.25, halfW: 0.90, radius: 1.15, isMotor: false, tailX: -0.52, tailY: 0.28, tailZ: -2.14, smokeScale: 1.20 };
+      if (type === 'suv') return { halfL: 2.30, halfW: 0.95, radius: 1.18, isMotor: false, tailX: -0.56, tailY: 0.28, tailZ: -2.26, smokeScale: 0.95 };
+      return { halfL: 2.20, halfW: 0.90, radius: 1.14, isMotor: false, tailX: -0.54, tailY: 0.24, tailZ: -2.15, smokeScale: 0.92 };
+    }
+
+    function nudgeOutOfIntersection(pos, dir) {
+      for (let g = 0; g < GRID.length; g++) {
+        const d = pos - GRID[g];
+        if (Math.abs(d) < 13.8) {
+          return GRID[g] - dir * 15.0;
+        }
+      }
+      return pos;
+    }
+
+    function clearTrafficNearPos(px, pz) {
+      for (let i = 0; i < traffic.length; i++) {
+        const tv = traffic[i];
+        if (Math.hypot(tv.x - px, tv.z - pz) < 22.0) {
+          tv.posAlong -= tv.dir * 30.0;
+          if (tv.posAlong > 510) tv.posAlong = -510;
+          if (tv.posAlong < -510) tv.posAlong = 510;
+          const gLine = GRID[tv.gridIdx];
+          if (tv.horiz) { tv.x = tv.posAlong; tv.z = gLine - tv.dir * tv.laneOffset; }
+          else          { tv.x = gLine + tv.dir * tv.laneOffset; tv.z = tv.posAlong; }
+        }
+      }
     }
 
     function initTraffic() {
@@ -238,40 +261,75 @@ window.GAME = (() => {
           laneSeeds.push({ horiz: false, gridIdx: gIdx, dir });
         }
       }
-      // 84 vehicles total: jam-packed in MACET lanes (5-6 per lane!) & spaced nicely in LANCAR lanes!
+      // 140 vehicles total (10 per MACET lane, 5 per LANCAR lane), sorted strictly per sub-lane to avoid overlap!
       let vid = 0;
       for (let l = 0; l < laneSeeds.length; l++) {
         const { horiz, gridIdx, dir } = laneSeeds[l];
         const congestedLane = isRoadCongested(horiz, gridIdx, 0);
-        const countInLane = congestedLane ? 6 : 3;
-        for (let c = 0; c < countInLane; c++) {
-          const type = TRAFFIC_POOL[(vid * 5 + c * 3) % TRAFFIC_POOL.length];
+        const carCount = congestedLane ? 7 : 3;
+        const motorCount = congestedLane ? 3 : 2;
+        const subLanes = [[], [], []]; // 0: motor left (1.95), 1: car center (4.20), 2: motor right (6.45)
+
+        for (let c = 0; c < carCount; c++) {
+          const type = CAR_POOL[(vid * 3 + c * 5 + l) % CAR_POOL.length];
           const spec = vehicleSpec(type);
-          // Place macet vehicles tightly queued near central intersections; lancar vehicles well-spread!
-          let posAlong;
-          if (congestedLane) {
-            posAlong = -195 + c * (spec.isMotor ? 24 : 32) + ((l % 3) - 1) * 35;
-          } else {
-            posAlong = -390 + c * 260 + ((l * 47) % 120);
-          }
-          const gLine = GRID[gridIdx];
-          // Motors filter closer to gutter or center seam (selap-selip!)
-          const laneOffset = spec.isMotor ? (c % 2 === 0 ? 2.3 : 6.1) : 4.2;
-          const x = horiz ? posAlong : (gLine + dir * laneOffset);
-          const z = horiz ? (gLine - dir * laneOffset) : posAlong;
-          const yaw = horiz ? (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (dir > 0 ? 0 : Math.PI);
-          const baseSpeed = spec.isMotor ? 13.5 + (vid % 4) * 1.1 : (type === 'busTJ' ? 10.5 : 12.2 + (vid % 5) * 1.1);
-          const paint = spec.isMotor
-            ? MOTOR_PAINTS[vid % MOTOR_PAINTS.length]
-            : CAR_PAINTS[vid % CAR_PAINTS.length];
-          traffic.push({
-            id: vid++, type, x, z, yaw, horiz, gridIdx, dir, posAlong,
-            laneOffset, halfL: spec.halfL, radius: spec.radius, isMotor: spec.isMotor,
-            speed: baseSpeed * (congestedLane ? 0.35 : 0.9),
-            baseSpeed,
-            braking: false,
-            paint
+          const spanPos = congestedLane
+            ? (-310 + c * 86 + ((l % 3) - 1) * 14)
+            : (-410 + c * 330 + ((l * 37) % 75));
+          const posAlong = nudgeOutOfIntersection(clamp(spanPos, -485, 485), dir);
+          subLanes[1].push({
+            id: vid++, type, subLane: 1, laneOffset: 4.20, spec,
+            posAlong, paint: CAR_PAINTS[vid % CAR_PAINTS.length]
           });
+        }
+        for (let m = 0; m < motorCount; m++) {
+          const type = MOTOR_POOL[(vid * 3 + m) % MOTOR_POOL.length];
+          const spec = vehicleSpec(type);
+          const subIdx = (m % 2 === 0) ? 0 : 2;
+          const laneOffset = subIdx === 0 ? 1.95 : 6.45;
+          const spanPos = congestedLane
+            ? (-280 + m * 210 + ((l * 29) % 45))
+            : (-340 + m * 520 + ((l * 41) % 60));
+          const posAlong = nudgeOutOfIntersection(clamp(spanPos, -485, 485), dir);
+          subLanes[subIdx].push({
+            id: vid++, type, subLane: subIdx, laneOffset, spec,
+            posAlong, paint: MOTOR_PAINTS[vid % MOTOR_PAINTS.length]
+          });
+        }
+
+        // Enforce strict non-overlapping bumper gaps within every sub-lane!
+        const gLine = GRID[gridIdx];
+        const yaw = horiz ? (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (dir > 0 ? 0 : Math.PI);
+        for (let sIdx = 0; sIdx < subLanes.length; sIdx++) {
+          const sl = subLanes[sIdx];
+          sl.sort((a, b) => (b.posAlong - a.posAlong) * dir);
+          for (let k = 0; k < sl.length; k++) {
+            const item = sl[k];
+            if (k > 0) {
+              const ahead = sl[k - 1];
+              const minGap = item.spec.halfL + ahead.spec.halfL + 5.5;
+              const gap = (ahead.posAlong - item.posAlong) * dir;
+              if (gap < minGap) {
+                item.posAlong = nudgeOutOfIntersection(ahead.posAlong - dir * (minGap + 2.0), dir);
+              }
+            }
+            item.posAlong = clamp(item.posAlong, -498, 498);
+            const x = horiz ? item.posAlong : (gLine + dir * item.laneOffset);
+            const z = horiz ? (gLine - dir * item.laneOffset) : item.posAlong;
+            const baseSpeed = item.spec.isMotor ? 13.5 + (item.id % 4) * 1.1 : (item.type === 'busTJ' ? 10.2 : 12.0 + (item.id % 5) * 1.0);
+            traffic.push({
+              id: item.id, type: item.type, x, z, yaw, horiz, gridIdx, dir,
+              posAlong: item.posAlong, subLane: item.subLane, laneOffset: item.laneOffset,
+              halfL: item.spec.halfL, halfW: item.spec.halfW, radius: item.spec.radius,
+              isMotor: item.spec.isMotor,
+              tailX: item.spec.tailX, tailY: item.spec.tailY, tailZ: item.spec.tailZ, smokeScale: item.spec.smokeScale,
+              speed: baseSpeed * (congestedLane ? 0.35 : 0.90),
+              baseSpeed,
+              braking: false,
+              smokeCD: (item.id * 0.13) % 0.45,
+              paint: item.paint
+            });
+          }
         }
       }
     }
@@ -325,6 +383,7 @@ window.GAME = (() => {
       car.z = routeData.spawnZ;
       car.yaw = routeData.spawnYaw;
       car.y = getGroundHeight(car.x, car.z);
+      clearTrafficNearPos(car.x, car.z);
       car.speed = 0;
       car.steer = 0;
       car.doorOpen = false;
@@ -756,27 +815,28 @@ window.GAME = (() => {
         clockHour = (clockHour + dt * speedHrPerSec) % 24.0;
       }
 
-      // 2. Purely Automatic Weather Cycle (Cerah <-> Hujan Deras + Realistic Ground Wetness Drying)
+      // 2. Infrequent Automatic Weather Cycle (Mostly Sunny/Clear, Rare Rain + Post-Rain "Becekan" Drying)
       rainPhaseTimer -= dt;
       if (rainPhaseTimer <= 0) {
         isRaining = !isRaining;
-        rainPhaseTimer = isRaining ? (32.0 + Math.random() * 16.0) : (28.0 + Math.random() * 16.0);
+        rainPhaseTimer = isRaining ? (24.0 + Math.random() * 12.0) : (115.0 + Math.random() * 60.0);
         if (gameStarted) {
-          showToast(isRaining ? '🌧 Hujan Turun Otomatis di Jakarta!' : '🌤 Hujan Mulai Reda',
-            isRaining ? 'Jalanan mulai basah, wiper & payung warga aktif' : 'Aspal berangsur kering kembali');
+          showToast(isRaining ? '🌧 Hujan Turun di Jakarta!' : '🌤 Hujan Reda — Jalanan Masih Becek',
+            isRaining ? 'Wiper & payung warga aktif otomatis' : 'Becekan berangsur mengering saat cuaca cerah');
         }
       }
 
+      const curNight = renderer.evalAtmosphere(clockHour, rainLevel).nightFactor;
       const targetRain = isRaining ? 1.0 : 0.0;
-      rainLevel = lerp(rainLevel, targetRain, Math.min(1, dt * (isRaining ? 0.24 : 0.30)));
-      if (isRaining && rainLevel > 0.12) {
-        wetness = Math.min(1.0, wetness + dt * 0.16 * Math.max(0.35, rainLevel));
+      rainLevel = lerp(rainLevel, targetRain, Math.min(1, dt * (isRaining ? 0.28 : 0.34)));
+      if (isRaining && rainLevel > 0.10) {
+        wetness = Math.min(1.0, wetness + dt * 0.22 * Math.max(0.4, rainLevel));
       } else if (rainLevel < 0.12) {
-        wetness = Math.max(0.0, wetness - dt * 0.042); // Roads stay glistening wet longer after rain stops!
+        const sunDryRate = 0.020 + 0.016 * (1.0 - curNight);
+        wetness = Math.max(0.0, wetness - dt * sunDryRate); // Puddles ("becekan") linger then evaporate in sun!
       }
 
       // Automatic Headlight Assist when Dusk/Malam or Hujan
-      const curNight = renderer.evalAtmosphere(clockHour, rainLevel).nightFactor;
       const shouldLights = (curNight > 0.36 || rainLevel > 0.38);
       if (shouldLights && !lastAutoLights) car.headlights = true;
       lastAutoLights = shouldLights;
@@ -871,54 +931,63 @@ window.GAME = (() => {
       let nextX = clamp(car.x + fwdX * car.speed * dt, -480, 480);
       let nextZ = clamp(car.z + fwdZ * car.speed * dt, -480, 480);
 
-      // 1. Building & Fence Colliders (AABB smooth slide)
-      const rCar = 1.25;
-      for (let i = 0; i < city.colliders.length; i++) {
-        const c = city.colliders[i];
-        const cx = clamp(nextX, c.x0, c.x1);
-        const cz = clamp(nextZ, c.z0, c.z1);
-        const dx = nextX - cx, dz = nextZ - cz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rCar * rCar) {
-          const d = Math.sqrt(d2) || 0.001;
-          const push = rCar - d;
-          nextX += (dx / d) * push;
-          nextZ += (dz / d) * push;
-          car.speed *= 0.82;
-        }
-      }
-      // 2. Smooth Tree / Pole / Gerobak Circle Obstacles
-      for (let i = 0; i < city.circleObs.length; i++) {
-        const o = city.circleObs[i];
-        const dx = nextX - o.x, dz = nextZ - o.z;
-        const minR = rCar + o.r;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < minR * minR) {
-          const d = Math.sqrt(d2) || 0.001;
-          const push = minR - d;
-          nextX += (dx / d) * push;
-          nextZ += (dz / d) * push;
-          car.speed *= 0.80;
-        }
-      }
-      // 3. Solid Player-to-AI-Traffic Collision Physics!
-      for (let i = 0; i < traffic.length; i++) {
-        const tv = traffic[i];
-        const dx = nextX - tv.x, dz = nextZ - tv.z;
-        const minD = rCar + tv.radius;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < minD * minD) {
-          const d = Math.sqrt(d2) || 0.001;
-          const push = (minD - d) * 0.85;
-          nextX += (dx / d) * push;
-          nextZ += (dz / d) * push;
-          if (Math.abs(car.speed) > 2.5 && trafficHornCD <= 0) {
-            window.AUDIO.playDistantHorn();
-            trafficHornCD = 1.6;
+      // Two-Pass Oriented Vehicle + World Colliders Solver (prevents clipping/squeezing into vehicles or buildings!)
+      const rCar = 1.18;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < traffic.length; i++) {
+          const tv = traffic[i];
+          const dx = nextX - tv.x, dz = nextZ - tv.z;
+          if (dx * dx + dz * dz > 36.0) continue;
+          const fxT = Math.sin(tv.yaw), fzT = Math.cos(tv.yaw);
+          const rxT = Math.cos(tv.yaw), rzT = -Math.sin(tv.yaw);
+          const locF = dx * fxT + dz * fzT;
+          const locR = dx * rxT + dz * rzT;
+          const clampF = clamp(locF, -tv.halfL, tv.halfL);
+          const clampR = clamp(locR, -tv.halfW, tv.halfW);
+          const dF = locF - clampF, dR = locR - clampR;
+          const d2 = dF * dF + dR * dR;
+          if (d2 < rCar * rCar) {
+            const d = Math.sqrt(d2) || 0.001;
+            let nxL = dF / d, nrL = dR / d;
+            if (d2 < 0.0001) { nxL = 0; nrL = locR >= 0 ? 1 : -1; }
+            const push = (rCar - d) + 0.02;
+            nextX += (fxT * nxL + rxT * nrL) * push;
+            nextZ += (fzT * nxL + rzT * nrL) * push;
+            if (Math.abs(car.speed) > 2.2 && trafficHornCD <= 0) {
+              window.AUDIO.playDistantHorn();
+              trafficHornCD = 1.6;
+            }
+            car.speed *= 0.58;
+            tv.speed = 0;
+            tv.braking = true;
           }
-          car.speed *= 0.55;
-          tv.speed = Math.max(0, tv.speed * 0.35);
-          tv.braking = true;
+        }
+        for (let i = 0; i < city.colliders.length; i++) {
+          const c = city.colliders[i];
+          const cx = clamp(nextX, c.x0, c.x1);
+          const cz = clamp(nextZ, c.z0, c.z1);
+          const dx = nextX - cx, dz = nextZ - cz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < rCar * rCar) {
+            const d = Math.sqrt(d2) || 0.001;
+            const push = rCar - d;
+            nextX += (dx / d) * push;
+            nextZ += (dz / d) * push;
+            car.speed *= 0.82;
+          }
+        }
+        for (let i = 0; i < city.circleObs.length; i++) {
+          const o = city.circleObs[i];
+          const dx = nextX - o.x, dz = nextZ - o.z;
+          const minR = rCar + o.r;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minR * minR) {
+            const d = Math.sqrt(d2) || 0.001;
+            const push = minR - d;
+            nextX += (dx / d) * push;
+            nextZ += (dz / d) * push;
+            car.speed *= 0.80;
+          }
         }
       }
 
@@ -942,46 +1011,109 @@ window.GAME = (() => {
       car.wheelSpin += (car.speed / 0.31) * dt;
       car.doorSlide = lerp(car.doorSlide, car.doorOpen ? 1.0 : 0.0, Math.min(1, dt * 6));
 
-      // Exhaust Smoke & Wet-Road Tire Spray Particles
-      exhaustSpawnT -= dt;
-      if ((throttle > 0.2 || car.rpm > 2400) && exhaustSpawnT <= 0) {
-        exhaustSpawnT = throttle > 0.5 ? 0.07 : 0.14;
-        const exX = car.x - rightX * 0.56 - fwdX * 2.24;
-        const exZ = car.z - rightZ * 0.56 - fwdZ * 2.24;
+      // Particle Helper: Exhaust Smoke (kind=0) + Wet-Road Tire Spray (kind=1)
+      function emitParticle(x, y, z, vx, vy, vz, maxLife, startSize, growSize, alpha, kind) {
+        if (exhaustParticles.length >= 380) exhaustParticles.shift();
         exhaustParticles.push({
-          x: exX, y: car.y + 0.24, z: exZ,
-          vx: -fwdX * (1.8 + throttle * 2.2) + (Math.random() - 0.5) * 0.5,
-          vy: 0.45 + Math.random() * 0.35,
-          vz: -fwdZ * (1.8 + throttle * 2.2) + (Math.random() - 0.5) * 0.5,
-          life: 0, maxLife: 0.65
+          x, y, z, vx, vy, vz, life: 0, maxLife,
+          size: startSize, startSize, growSize, age: 0, alpha, kind, seed: Math.random()
         });
       }
+
+      // Player JakLingko Exhaust Smoke (idle & revving!)
+      exhaustSpawnT -= dt;
+      if (exhaustSpawnT <= 0) {
+        const revving = throttle > 0.2 || car.rpm > 2100;
+        exhaustSpawnT = revving ? (throttle > 0.5 ? 0.06 : 0.11) : 0.34;
+        const exX = car.x - rightX * 0.56 - fwdX * 2.24;
+        const exZ = car.z - rightZ * 0.56 - fwdZ * 2.24;
+        const spdBack = revving ? (2.0 + throttle * 2.4) : 1.1;
+        emitParticle(
+          exX, car.y + 0.24, exZ,
+          -fwdX * spdBack + (Math.random() - 0.5) * 0.45,
+          0.38 + Math.random() * 0.34,
+          -fwdZ * spdBack + (Math.random() - 0.5) * 0.45,
+          revving ? 0.95 : 0.80,
+          revving ? 0.22 : 0.16,
+          revving ? 0.78 : 0.52,
+          revving ? 0.44 : 0.24,
+          0
+        );
+      }
+
+      // Player Wet Road & Puddle ("becekan") Tire Splashes
       spraySpawnT -= dt;
-      if (wetness > 0.22 && Math.abs(car.speed) > 4.5 && spraySpawnT <= 0) {
-        spraySpawnT = 0.06;
+      if (wetness > 0.16 && Math.abs(car.speed) > 3.2 && spraySpawnT <= 0) {
+        spraySpawnT = 0.055;
         const dirS = car.speed >= 0 ? -1 : 1;
+        const speedNorm = clamp(Math.abs(car.speed) / 14.0, 0.25, 1.0);
         [-0.74, 0.74].forEach(wxOff => {
           const sx = car.x + rightX * wxOff - fwdX * 1.38;
           const sz = car.z + rightZ * wxOff - fwdZ * 1.38;
-          exhaustParticles.push({
-            x: sx, y: car.y + 0.14, z: sz,
-            vx: fwdX * car.speed * dirS * 0.22 + (Math.random() - 0.5) * 0.7,
-            vy: 0.38 + Math.random() * 0.45,
-            vz: fwdZ * car.speed * dirS * 0.22 + (Math.random() - 0.5) * 0.7,
-            life: 0, maxLife: 0.45
-          });
+          emitParticle(
+            sx, car.y + 0.15, sz,
+            fwdX * car.speed * dirS * 0.24 + rightX * Math.sign(wxOff) * 0.65 + (Math.random() - 0.5) * 0.5,
+            0.52 + speedNorm * 0.55 + Math.random() * 0.35,
+            fwdZ * car.speed * dirS * 0.24 + rightZ * Math.sign(wxOff) * 0.65 + (Math.random() - 0.5) * 0.5,
+            0.48,
+            0.22, 0.62, (0.24 + wetness * 0.28) * speedNorm, 1
+          );
         });
       }
+
+      // Nearby AI Vehicles Exhaust Smoke & Wet Tire Spray!
+      sprayAiSpawnT -= dt;
+      const emitAiSpray = sprayAiSpawnT <= 0 && wetness > 0.16;
+      if (emitAiSpray) sprayAiSpawnT = 0.11;
+      for (let i = 0; i < traffic.length; i++) {
+        const tv = traffic[i];
+        if (Math.hypot(tv.x - camPos[0], tv.z - camPos[2]) > 56.0) continue;
+        const fxT = Math.sin(tv.yaw), fzT = Math.cos(tv.yaw);
+        const rxT = Math.cos(tv.yaw), rzT = -Math.sin(tv.yaw);
+        tv.smokeCD -= dt;
+        if (tv.smokeCD <= 0) {
+          const moving = tv.speed > 1.2;
+          tv.smokeCD = moving ? (0.14 + (tv.id % 4) * 0.04) : (0.42 + (tv.id % 5) * 0.10);
+          const ex = tv.x + rxT * tv.tailX + fxT * tv.tailZ;
+          const ez = tv.z + rzT * tv.tailX + fzT * tv.tailZ;
+          const pushBack = moving ? (1.6 + tv.speed * 0.12) : 0.9;
+          emitParticle(
+            ex, tv.tailY, ez,
+            -fxT * pushBack + (Math.random() - 0.5) * 0.35,
+            0.34 + Math.random() * 0.28,
+            -fzT * pushBack + (Math.random() - 0.5) * 0.35,
+            0.82,
+            0.15 * tv.smokeScale, 0.58 * tv.smokeScale,
+            (moving ? 0.36 : 0.22) * (tv.type === 'busTJ' || tv.type === 'pickup' ? 1.2 : 0.95),
+            0
+          );
+        }
+        if (emitAiSpray && tv.speed > 4.2 && (tv.id % 2 === 0 || !tv.isMotor)) {
+          const wX = tv.x - fxT * tv.halfL * 0.72 + (Math.random() > 0.5 ? 1 : -1) * rxT * tv.halfW * 0.85;
+          const wZ = tv.z - fzT * tv.halfL * 0.72 + (Math.random() > 0.5 ? 1 : -1) * rzT * tv.halfW * 0.85;
+          emitParticle(
+            wX, 0.14, wZ,
+            -fxT * tv.speed * 0.18 + (Math.random() - 0.5) * 0.6,
+            0.42 + Math.random() * 0.35,
+            -fzT * tv.speed * 0.18 + (Math.random() - 0.5) * 0.6,
+            0.42, 0.18, 0.48, 0.22 + wetness * 0.22, 1
+          );
+        }
+      }
+
       for (let i = exhaustParticles.length - 1; i >= 0; i--) {
         const p = exhaustParticles[i];
         p.life += dt;
         if (p.life >= p.maxLife) { exhaustParticles.splice(i, 1); continue; }
+        p.age = p.life / p.maxLife;
+        p.size = p.startSize + p.age * p.growSize;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         p.vx *= 0.96; p.vz *= 0.96;
+        p.vy += dt * (p.kind === 0 ? 0.30 : -1.35);
+        if (p.y < 0.05) p.y = 0.05;
       }
 
-      // === AI TRAFFIC UPDATE (MACET vs LANCAR + SIGNALS + CAR-FOLLOWING SPACING!) ===
-      // Group by lane key for exact bumper-to-bumper following!
+      // === AI TRAFFIC UPDATE (MACET vs LANCAR + ANTI-TEMBUS JUNCTION & BUMPER GUARD) ===
       const laneBuckets = new Map();
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
@@ -991,11 +1123,21 @@ window.GAME = (() => {
         arr.push(tv);
       }
 
+      // Quick helper: is any vehicle on perpendicular axis or player inside intersection box?
+      function isIntersectionBlocked(inter, myHoriz) {
+        if (Math.abs(car.x - inter.gx) < 11.2 && Math.abs(car.z - inter.gz) < 11.2) return true;
+        for (let t = 0; t < traffic.length; t++) {
+          const ov = traffic[t];
+          if (ov.horiz === myHoriz) continue;
+          if (Math.abs(ov.x - inter.gx) < 11.2 && Math.abs(ov.z - inter.gz) < 11.2) return true;
+        }
+        return false;
+      }
+
       laneBuckets.forEach(arr => {
         const dir = arr[0].dir;
         const horiz = arr[0].horiz;
         const gridIdx = arr[0].gridIdx;
-        // Sort front-most first along movement direction
         arr.sort((a, b) => (b.posAlong - a.posAlong) * dir);
 
         for (let i = 0; i < arr.length; i++) {
@@ -1004,55 +1146,77 @@ window.GAME = (() => {
           const congested = isRoadCongested(horiz, gridIdx, tv.posAlong);
 
           if (congested) {
-            // Jakarta MACET: slow crawling stop-and-go wave! (Ojol weaves slightly faster)
             const wave = 0.35 + 0.65 * Math.max(0, Math.sin(totalTime * 0.65 + gridIdx * 1.9 + tv.posAlong * 0.025));
             targetSpd = tv.isMotor ? (3.5 + wave * 5.2) : (1.2 + wave * 4.4);
           }
 
-          // Check Red/Amber Traffic Light ahead!
+          // 1. Check Traffic Signals AND Cross-Traffic Inside Intersection Box (No Intersection T-Bone Phasing!)
           for (let k = 0; k < city.intersections.length; k++) {
             const inter = city.intersections[k];
             if ((horiz && inter.gz !== GRID[gridIdx]) || (!horiz && inter.gx !== GRID[gridIdx])) continue;
             const interCoord = horiz ? inter.gx : inter.gz;
             const distToCenter = (interCoord - tv.posAlong) * dir;
-            if (distToCenter > 10.5 && distToCenter < 24.0) {
+            if (distToCenter > 10.6 && distToCenter < 25.0) {
               const sig = getIntersectionSignal(inter, horiz);
-              if (sig !== 'green') targetSpd = Math.min(targetSpd, 0.0);
-            }
-          }
-
-          // Check leader AI vehicle in same lane (`no overlapping!`)
-          for (let j = 0; j < arr.length; j++) {
-            if (i === j) continue;
-            const aheadCar = arr[j];
-            // Motors only block motors on same side; cars queue cleanly behind any car ahead!
-            if (tv.isMotor && !aheadCar.isMotor && Math.abs(tv.laneOffset - aheadCar.laneOffset) > 1.7) continue;
-            const gapAlong = (aheadCar.posAlong - tv.posAlong) * dir;
-            if (gapAlong > 0 && gapAlong < 30) {
-              const minClear = tv.halfL + aheadCar.halfL + (tv.isMotor ? 2.2 : 3.2);
-              if (gapAlong < minClear) {
+              if (sig !== 'green' || isIntersectionBlocked(inter, horiz)) {
                 targetSpd = 0.0;
-              } else if (gapAlong < minClear + 9.0) {
-                targetSpd = Math.min(targetSpd, aheadCar.speed * clamp((gapAlong - minClear) / 9.0, 0, 1));
               }
             }
           }
 
-          // Yield to Player Angkot ahead
+          // 2. Check leader AI vehicles in same/overlapping sub-lanes (hard physical minimum bumper gap!)
+          for (let j = 0; j < arr.length; j++) {
+            if (i === j) continue;
+            const aheadCar = arr[j];
+            if (Math.abs(tv.laneOffset - aheadCar.laneOffset) >= (tv.halfW + aheadCar.halfW + 0.25)) continue;
+            const gapAlong = (aheadCar.posAlong - tv.posAlong) * dir;
+            if (gapAlong > 0 && gapAlong < 32) {
+              const minClear = tv.halfL + aheadCar.halfL + (tv.isMotor ? 1.8 : 2.6);
+              if (gapAlong <= minClear) {
+                targetSpd = 0.0;
+                tv.speed = 0.0;
+                tv.posAlong = aheadCar.posAlong - dir * minClear;
+              } else if (gapAlong < minClear + 10.5) {
+                targetSpd = Math.min(targetSpd, aheadCar.speed * clamp((gapAlong - minClear) / 10.5, 0, 1));
+              }
+            }
+          }
+
+          // 3. Yield to Player Angkot anywhere ahead in forward envelope
           const dxP = car.x - tv.x, dzP = car.z - tv.z;
           const distP = Math.hypot(dxP, dzP);
           const fvx = Math.sin(tv.yaw), fvz = Math.cos(tv.yaw);
           const aheadP = dxP * fvx + dzP * fvz;
-          if (distP < 14 && aheadP > 1.5 && Math.abs(dxP * (-fvz) + dzP * fvx) < (tv.isMotor ? 1.8 : 2.8)) {
+          if (distP < 16.0 && aheadP > 0.5 && aheadP < tv.halfL + 7.5 && Math.abs(dxP * (-fvz) + dzP * fvx) < (tv.halfW + 1.45)) {
             targetSpd = 0.0;
           }
 
           const wasBraking = targetSpd < tv.speed - 0.8 || targetSpd < 0.8;
           tv.braking = wasBraking;
-          tv.speed = lerp(tv.speed, targetSpd, Math.min(1, dt * (targetSpd < tv.speed ? 6.0 : 2.5)));
+          tv.speed = lerp(tv.speed, targetSpd, Math.min(1, dt * (targetSpd < tv.speed ? 6.5 : 2.5)));
           tv.posAlong += dir * tv.speed * dt;
-          if (tv.posAlong > 475) tv.posAlong = -475;
-          if (tv.posAlong < -475) tv.posAlong = 475;
+
+          // 4. Safe Off-Horizon Wrapping (never pop onto another vehicle or player!)
+          if (tv.posAlong * dir > 514) {
+            let tailPosDir = -514;
+            for (let j = 0; j < arr.length; j++) {
+              if (j === i) continue;
+              const ov = arr[j];
+              if (Math.abs(tv.laneOffset - ov.laneOffset) < (tv.halfW + ov.halfW + 0.25)) {
+                tailPosDir = Math.min(tailPosDir, ov.posAlong * dir - (tv.halfL + ov.halfL + 8.0));
+              }
+            }
+            const gLineW = GRID[gridIdx];
+            const candPos = Math.min(-514, tailPosDir) * dir;
+            const candX = horiz ? candPos : (gLineW + dir * tv.laneOffset);
+            const candZ = horiz ? (gLineW - dir * tv.laneOffset) : candPos;
+            if (Math.hypot(candX - car.x, candZ - car.z) > 32.0) {
+              tv.posAlong = candPos;
+            } else {
+              tv.posAlong = 514 * dir;
+              tv.speed = 0;
+            }
+          }
 
           const gLine = GRID[gridIdx];
           if (horiz) { tv.x = tv.posAlong; tv.z = gLine - dir * tv.laneOffset; }
@@ -1331,9 +1495,10 @@ window.GAME = (() => {
       const btnWeatherEl = document.getElementById('btnWeather');
       if (btnWeatherEl) {
         if (rainLevel > 0.45) btnWeatherEl.textContent = '⛈ Hujan (Auto)';
-        else if (rainLevel > 0.12) btnWeatherEl.textContent = '🌦 Gerimis (Auto)';
+        else if (rainLevel > 0.10) btnWeatherEl.textContent = '🌦 Gerimis (Auto)';
+        else if (wetness > 0.14) btnWeatherEl.textContent = '💧 Becek (Auto)';
         else btnWeatherEl.textContent = '🌤 Cerah (Auto)';
-        btnWeatherEl.classList.toggle('active-pill', isRaining);
+        btnWeatherEl.classList.toggle('active-pill', isRaining || wetness > 0.14);
       }
 
       drawMinimap();
@@ -1620,7 +1785,7 @@ window.GAME = (() => {
       for (let i = 0; i < traffic.length; i++) {
         const tv = traffic[i];
         const dCam = Math.hypot(tv.x - camPos[0], tv.z - camPos[2]);
-        if (dCam > 290) continue;
+        if (dCam > 475) continue;
         const mT = mat4FromTRS(new Float32Array(16), tv.x, 0.0, tv.z, 0, tv.yaw, 0);
         const mesh = trafficMeshes[tv.type];
         opaque.push({ mesh, model: mT, isVehicle: true, tint: tv.paint });
@@ -1633,20 +1798,11 @@ window.GAME = (() => {
           opaque.push({ mesh: bMesh, model: mT, isVehicle: true });
         }
 
-        if (dCam < 160) {
+        if (dCam < 180) {
           const sScale = tv.type === 'busTJ' ? 1.65 : (tv.isMotor ? 0.42 : 0.95);
           const mTS = mat4FromTRS(new Float32Array(16), tv.x, 0.004, tv.z, 0, tv.yaw, 0, sScale, 1, sScale * 1.12);
           trans.push({ mesh: angkotMeshes.contactQuad, model: mTS, tex: shadowTex, doubleSided: true });
         }
-      }
-
-      // 6. Exhaust Smoke Particles
-      for (let i = 0; i < exhaustParticles.length; i++) {
-        const p = exhaustParticles[i];
-        const frac = p.life / p.maxLife;
-        const sc = 0.35 + frac * 1.45;
-        const mP = mat4FromTRS(new Float32Array(16), p.x, p.y, p.z, frac * 2, frac * 3, 0, sc, sc, sc);
-        trans.push({ mesh: puffMesh, model: mP });
       }
 
       const atm = renderer.evalAtmosphere(clockHour, rainLevel);
@@ -1670,6 +1826,7 @@ window.GAME = (() => {
         drawCallsOpaque: opaque,
         drawCallsTransparent: trans,
         shadowCasters,
+        particles: exhaustParticles,
         headPosL, headPosR, headDir, headPower, cabinPos, cabinPower,
         focusTarget: [car.x, car.y, car.z]
       });

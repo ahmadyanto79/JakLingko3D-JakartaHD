@@ -37,7 +37,7 @@ jobs:
       - name: Upload Web Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jaklingko-3d-web-build
+          name: virjaklingko3d-web-build
           path: dist/
 
   deploy:
@@ -51,7 +51,7 @@ jobs:
       - name: Download Web Build Artifact
         uses: actions/download-artifact@v4
         with:
-          name: jaklingko-3d-web-build
+          name: virjaklingko3d-web-build
           path: dist
 
       - name: Check & Configure GitHub Pages
@@ -63,7 +63,7 @@ jobs:
         if: steps.pages.outcome != 'success'
         run: |
           echo "GitHub Pages belum aktif atau repositori berstatus Private (GitHub Free)."
-          echo "Build Web/PWA tetap berhasil dan dapat diunduh di Artifacts -> jaklingko-3d-web-build."
+          echo "Build Web/PWA tetap berhasil dan dapat diunduh di Artifacts -> virjaklingko3d-web-build."
 
       - name: Upload Pages Artifact
         if: steps.pages.outcome == 'success'

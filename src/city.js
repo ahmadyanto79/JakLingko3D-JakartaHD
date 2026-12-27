@@ -285,7 +285,7 @@ window.CITY = (() => {
             roadMesh.addCylinder(stX, y + 0.94, stZ, 0.24, 0.18, 0.14, 10, 'y', [0.95, 0.97, 1.0], chromeMat);
             roadMesh.addCylinder(stX + 0.45, y + 0.24, stZ + 0.15, 0.16, 0.16, 0.44, 8, 'y', [0.16, 0.68, 0.26], { aoTop: 0.9, aoBot: 0.25, rough: 0.45 });
             roadMesh.addCylinder(px, y + 2.04, pz, 0.06, 0.22, 0.12, 8, 'y', [0.85, 0.20, 0.12], { aoTop: 0.9, aoBot: 0.4 });
-            roadMesh.addCylinder(px, y + 1.96, pz, 0.06, 0.05, 0.12, 6, 'y', [1.0, 0.86, 0.48], { matType: 5, emissive: 3.6 });
+            roadMesh.addCylinder(px, y + 1.96, pz, 0.06, 0.05, 0.12, 6, 'y', [1.0, 0.86, 0.48], { matType: 8, emissive: 3.6 });
             colliders.push({ x0: px - w * 0.45, z0: pz - d * 0.45, x1: px + w * 0.45, z1: pz + d * 0.45 });
           } else {
             const gw = rotAxis === 'z' ? 0.96 : 1.85;
@@ -300,6 +300,7 @@ window.CITY = (() => {
             const etZ = rotAxis === 'z' ? pz + 0.34 : pz;
             const etX = rotAxis === 'z' ? px : px + 0.34;
             roadMesh.addBox(etX, y + 1.62, etZ, gw * 0.88, 0.62, gd * 0.46, [0.72, 0.86, 0.94], { matType: 4, rough: 0.06, aoTop: 1.0, aoBot: 0.5 });
+            roadMesh.addBox(etX, y + 1.86, etZ, gw * 0.76, 0.08, gd * 0.22, [1.0, 0.92, 0.68], { matType: 8, emissive: 2.6 });
             roadMesh.addBox(etX, y + 1.94, etZ, gw * 0.92, 0.05, gd * 0.50, [0.90, 0.92, 0.95], chromeMat);
             const potX = rotAxis === 'z' ? px : px - 0.42;
             const potZ = rotAxis === 'z' ? pz - 0.42 : pz;
@@ -314,22 +315,36 @@ window.CITY = (() => {
         function addHouse(hx, hz, w, d, wallH, wallCol, facingZ) {
           const y = CURB_Y;
           const dir = facingZ ? 1 : -1;
+          const warmWinCol = ((Math.abs(Math.round(hx + hz)) % 3) === 0) ? [0.95, 0.92, 0.82] : [1.0, 0.80, 0.42];
           stoneMesh.addBox(hx, y + 0.32, hz, w + 0.24, 0.64, d + 0.24, [0.88, 0.86, 0.84], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
           wallMesh.addBox(hx, y + 0.64 + (wallH - 0.64) * 0.5, hz, w, wallH - 0.64, d, wallCol, { ...wallMat, aoTop: 0.96, aoBot: 0.35 });
 
           const fz = hz + dir * (d * 0.5);
+          const bzWall = hz - dir * (d * 0.5);
           sidewalkMesh.addBox(hx, y + 0.14, fz + dir * 1.1, w * 0.68, 0.28, 2.2, [0.88, 0.84, 0.78], { ...paveMat, aoTop: 0.9, aoBot: 0.18 });
           stoneMesh.addBox(hx - w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
           stoneMesh.addBox(hx + w * 0.28, y + 1.45, fz + dir * 1.95, 0.36, 2.6, 0.36, [0.86, 0.84, 0.82], { ...stoneMat, aoTop: 0.9, aoBot: 0.16 });
           wallMesh.addBox(hx, y + 2.84, fz + dir * 1.15, w * 0.74, 0.18, 2.4, [0.92, 0.91, 0.89], { ...wallMat, aoTop: 0.95, aoBot: 0.22 });
+          // Warm veranda/porch ceiling lamp that lights up every house evening–dawn
+          roadMesh.addBox(hx, y + 2.71, fz + dir * 1.05, 0.42, 0.08, 0.42, [1.0, 0.86, 0.52], { matType: 8, emissive: 2.8 });
 
           roadMesh.addBox(hx - w * 0.18, y + 1.32, fz + dir * 0.03, 1.08, 2.22, 0.08, [0.12, 0.10, 0.09], { aoTop: 0.5, aoBot: 0.12 });
           woodMesh.addBox(hx - w * 0.18, y + 1.24, fz + dir * 0.05, 0.92, 2.02, 0.06, [0.78, 0.64, 0.52], woodMat);
           roadMesh.addBox(hx - w * 0.26, y + 1.22, fz + dir * 0.09, 0.05, 0.14, 0.05, [0.95, 0.96, 0.98], chromeMat);
+          // Warm illuminated upper doorway transom glass
+          roadMesh.addBox(hx - w * 0.18, y + 2.54, fz + dir * 0.05, 0.96, 0.34, 0.05, warmWinCol, { matType: 8, emissive: 2.0 });
 
+          // Living-room Front & Side/Rear Lit Night Windows!
           const wx = hx + w * 0.20;
           roadMesh.addBox(wx, y + 1.62, fz + dir * 0.03, 1.66, 1.26, 0.08, [0.18, 0.19, 0.22], { aoTop: 0.65, aoBot: 0.20 });
-          roadMesh.addBox(wx, y + 1.62, fz + dir * 0.06, 1.48, 1.10, 0.05, [0.18, 0.28, 0.36], { matType: 4, rough: 0.06 });
+          roadMesh.addBox(wx, y + 1.62, fz + dir * 0.06, 1.48, 1.10, 0.05, warmWinCol, { matType: 8, emissive: 2.4 });
+          roadMesh.addBox(hx - w * 0.34, y + 1.68, fz + dir * 0.05, 0.88, 1.05, 0.06, warmWinCol, { matType: 8, emissive: 2.2 });
+          // Back & Side windows so houses shine along rear/side streets at night
+          roadMesh.addBox(wx, y + 1.62, bzWall - dir * 0.05, 1.44, 1.05, 0.06, warmWinCol, { matType: 8, emissive: 2.2 });
+          roadMesh.addBox(hx - w * 0.24, y + 1.62, bzWall - dir * 0.05, 1.12, 0.98, 0.06, warmWinCol, { matType: 8, emissive: 2.0 });
+          roadMesh.addBox(hx + w * 0.5 + 0.04, y + 1.65, hz, 0.06, 0.95, 1.25, warmWinCol, { matType: 8, emissive: 2.1 });
+          roadMesh.addBox(hx - w * 0.5 - 0.04, y + 1.65, hz, 0.06, 0.95, 1.25, warmWinCol, { matType: 8, emissive: 2.1 });
+
           wallMesh.addBox(wx, y + 2.34, fz + dir * 0.26, 1.84, 0.12, 0.52, [0.90, 0.89, 0.86], { ...wallMat, aoTop: 0.95, aoBot: 0.2 });
           roadMesh.addBox(hx + w * 0.38, y + 2.48, fz + dir * 0.22, 0.68, 0.48, 0.28, [0.86, 0.87, 0.88], { aoTop: 0.9, aoBot: 0.35, rough: 0.45 });
 
@@ -348,7 +363,7 @@ window.CITY = (() => {
           stoneMesh.addBox(hx, y + 0.28, pagZ, w + 0.8, 0.56, 0.22, [0.82, 0.80, 0.78], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
           [-w * 0.5, -w * 0.08, w * 0.5].forEach(pxOff => {
             stoneMesh.addBox(hx + pxOff, y + 0.82, pagZ, 0.44, 1.64, 0.44, [0.85, 0.83, 0.80], { ...stoneMat, aoTop: 0.95, aoBot: 0.14 });
-            roadMesh.addBox(hx + pxOff, y + 1.72, pagZ, 0.24, 0.20, 0.24, [1.0, 0.86, 0.55], { matType: 5, emissive: 1.6 });
+            roadMesh.addBox(hx + pxOff, y + 1.72, pagZ, 0.26, 0.22, 0.26, [1.0, 0.86, 0.50], { matType: 8, emissive: 2.5 });
           });
           for (let bxOff = -w * 0.45; bxOff <= w * 0.45; bxOff += 0.65) {
             if (Math.abs(bxOff + w * 0.08) < 0.35) continue;
@@ -363,6 +378,14 @@ window.CITY = (() => {
 
         function addBuilding(bldgX, bldgZ, w, d, h, style, rngFn) {
           const y = CURB_Y;
+          const neonPalettes = [
+            [0.06, 0.90, 1.0],
+            [0.14, 0.62, 1.0],
+            [1.0, 0.72, 0.14],
+            [0.14, 0.96, 0.62],
+            [0.98, 0.26, 0.82]
+          ];
+          const neonCol = neonPalettes[Math.floor(rngFn() * neonPalettes.length)];
           if (style === 'skyscraper') {
             const glassTints = [[0.65, 0.78, 0.88], [0.58, 0.72, 0.82], [0.76, 0.78, 0.80], [0.68, 0.76, 0.74]];
             const col = glassTints[Math.floor(rngFn() * glassTints.length)];
@@ -370,11 +393,14 @@ window.CITY = (() => {
 
             stoneMesh.addBox(bldgX, y + 2.6, bldgZ, w + 2.2, 5.2, d + 2.2, [0.76, 0.75, 0.73], { ...stoneMat, aoTop: 0.85, aoBot: 0.14 });
             roadMesh.addBox(bldgX, y + 2.1, bldgZ, w + 2.35, 3.4, d + 2.35, [0.10, 0.16, 0.22], { matType: 4, rough: 0.06, aoTop: 0.4, aoBot: 0.12 });
+            // Illuminated night lobby glass strip
+            roadMesh.addBox(bldgX, y + 1.8, bldgZ, w + 2.40, 1.9, d + 2.40, [1.0, 0.88, 0.62], { matType: 8, emissive: 1.9 });
             [-w * 0.48, 0, w * 0.48].forEach(px => {
               stoneMesh.addBox(bldgX + px, y + 2.6, bldgZ + d * 0.5 + 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
               stoneMesh.addBox(bldgX + px, y + 2.6, bldgZ - d * 0.5 - 1.25, 1.35, 5.2, 0.65, [0.85, 0.84, 0.82], stoneMat);
             });
             roadMesh.addBox(bldgX, y + 4.3, bldgZ + d * 0.5 + 2.4, w * 0.45, 0.18, 2.4, [0.88, 0.91, 0.95], chromeMat);
+            roadMesh.addBox(bldgX, y + 4.42, bldgZ + d * 0.5 + 3.55, w * 0.42, 0.14, 0.12, neonCol, { matType: 8, emissive: 2.6 });
 
             const h1 = h * 0.62, h2 = h * 0.38;
             skyscraperMesh.addBox(bldgX, y + 5.2 + h1 * 0.5, bldgZ, w, h1, d, col, { ...skyMat, aoTop: 1.0, aoBot: 0.22 });
@@ -382,11 +408,17 @@ window.CITY = (() => {
 
             [[-w * 0.5, -d * 0.5], [w * 0.5, -d * 0.5], [-w * 0.5, d * 0.5], [w * 0.5, d * 0.5]].forEach(([fx, fz]) => {
               wallMesh.addBox(bldgX + fx, y + 5.2 + h1 * 0.5, bldgZ + fz, 1.45, h1 + 0.6, 1.45, finCol, wallMat);
+              // Corner vertical architectural neon strips shining cleanly at night
+              roadMesh.addBox(bldgX + fx * 1.04, y + 5.2 + h1 * 0.5, bldgZ + fz * 1.04, 0.22, h1 - 1.2, 0.22, neonCol, { matType: 8, emissive: 2.8 });
             });
             wallMesh.addBox(bldgX, y + 5.2 + h1, bldgZ, w + 0.9, 0.85, d + 0.9, finCol, wallMat);
+            // Setback mid-tower neon collar
+            roadMesh.addBox(bldgX, y + 5.2 + h1 + 0.52, bldgZ, w + 1.05, 0.28, d + 1.05, neonCol, { matType: 8, emissive: 2.6 });
 
             const topY = y + 5.2 + h;
             wallMesh.addBox(bldgX, topY + 0.6, bldgZ, w * 0.86, 1.2, d * 0.86, [0.58, 0.60, 0.64], wallMat);
+            // Rooftop crown neon signature band!
+            roadMesh.addBox(bldgX, topY + 1.26, bldgZ, w * 0.88, 0.32, d * 0.88, neonCol, { matType: 8, emissive: 3.1 });
             wallMesh.addBox(bldgX - w * 0.14, topY + 2.2, bldgZ + d * 0.12, w * 0.32, 2.2, d * 0.28, [0.46, 0.48, 0.52], wallMat);
             roadMesh.addCylinder(bldgX + w * 0.16, topY + 1.8, bldgZ - d * 0.12, 0.95, 0.95, 1.2, 8, 'y', [0.76, 0.78, 0.80], chromeMat);
             roadMesh.addCylinder(bldgX, topY + 4.8, bldgZ, 0.10, 0.22, 6.2, 8, 'y', [0.95, 0.97, 1.0], chromeMat);
@@ -400,12 +432,19 @@ window.CITY = (() => {
             }
             for (let u = -1; u <= 1; u++) {
               const rx = bldgX + u * (w * 0.32);
+              const shopNeon = neonPalettes[Math.abs(Math.floor(rngFn() * 10) + u) % neonPalettes.length];
               roadMesh.addBox(rx, y + 1.55, bldgZ + d * 0.5 + 0.06, w * 0.26, 2.95, 0.08, [0.48, 0.51, 0.55], { texId: 5, uvScale: 10.0, rough: 0.48, metal: 0.65, aoBot: 0.14 });
-              roadMesh.addBox(rx, y + 5.2, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
-              roadMesh.addBox(rx, y + 7.6, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.16, 0.26, 0.34], { matType: 4, rough: 0.06 });
+              // Nighttime lit upper floor ruko windows (front & back!)
+              roadMesh.addBox(rx, y + 5.2, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [1.0, 0.84, 0.48], { matType: 8, emissive: 2.3 });
+              roadMesh.addBox(rx, y + 7.6, bldgZ + d * 0.5 + 0.06, w * 0.22, 1.55, 0.08, [0.82, 0.92, 1.0], { matType: 8, emissive: 2.1 });
+              roadMesh.addBox(rx, y + 5.2, bldgZ - d * 0.5 - 0.06, w * 0.22, 1.55, 0.08, [1.0, 0.84, 0.48], { matType: 8, emissive: 2.1 });
+              roadMesh.addBox(rx, y + 7.6, bldgZ - d * 0.5 - 0.06, w * 0.22, 1.55, 0.08, [1.0, 0.82, 0.46], { matType: 8, emissive: 1.9 });
+              // Glowing neon storefront signboards above ground canopy
+              roadMesh.addBox(rx, y + 3.55, bldgZ + d * 0.5 + 0.16, w * 0.27, 0.42, 0.12, shopNeon, { matType: 8, emissive: 2.8 });
               roadMesh.addBox(rx + w * 0.11, y + 4.1, bldgZ + d * 0.5 + 0.24, 0.62, 0.44, 0.26, [0.86, 0.87, 0.88], { rough: 0.45 });
             }
             wallMesh.addBox(bldgX, y + 3.25, bldgZ + d * 0.5 + 0.9, w * 0.98, 0.22, 1.8, [0.74, 0.73, 0.70], wallMat);
+            roadMesh.addBox(bldgX, y + 3.12, bldgZ + d * 0.5 + 0.85, w * 0.90, 0.05, 0.35, [1.0, 0.90, 0.68], { matType: 8, emissive: 2.4 });
             const awCols = [[0.05, 0.44, 0.84], [0.86, 0.20, 0.16], [0.08, 0.56, 0.30]];
             roadMesh.addTarpSheet(bldgX, y + 3.05, bldgZ + d * 0.5 + 1.15, w * 0.94, 1.75, 0.05, 3, 2, awCols[Math.floor(rngFn() * awCols.length)], 0.35, 0, -0.24);
             wallMesh.addBox(bldgX, y + h + 0.35, bldgZ, w + 0.3, 0.7, d + 0.3, [0.56, 0.57, 0.60], wallMat);
@@ -422,8 +461,9 @@ window.CITY = (() => {
           wallMesh.addBox(bx, 4.5, bz, 28, 6.2, 28, [0.92, 0.90, 0.86], { ...wallMat, aoTop: 1.0, aoBot: 0.25 });
           wallMesh.addCylinder(bx, 34.0, bz, 3.4, 6.2, 54.0, 4, 'y', [0.94, 0.93, 0.90], { ...wallMat, aoTop: 1.0, aoBot: 0.35 });
           wallMesh.addBox(bx, 61.5, bz, 8.8, 1.8, 8.8, [0.92, 0.91, 0.88], wallMat);
+          roadMesh.addBox(bx, 61.2, bz, 9.1, 0.35, 9.1, [1.0, 0.82, 0.28], { matType: 8, emissive: 2.4 });
           roadMesh.addCylinder(bx, 65.5, bz, 0.4, 2.2, 6.8, 10, 'y', [1.0, 0.78, 0.15], chromeMat);
-          roadMesh.addBox(bx, 67.8, bz, 1.6, 2.2, 1.6, [1.0, 0.82, 0.22], { matType: 5, emissive: 2.2 });
+          roadMesh.addBox(bx, 67.8, bz, 1.6, 2.2, 1.6, [1.0, 0.82, 0.22], { matType: 5, emissive: 2.6 });
           colliders.push({ x0: bx - 24, z0: bz - 24, x1: bx + 24, z1: bz + 24 });
           for (let a = 0; a < 14; a++) {
             const ang = (a / 14) * Math.PI * 2;
@@ -455,6 +495,7 @@ window.CITY = (() => {
               }
             }
             stoneMesh.addBox(bx, 1.1, bz, 4.0, 2.0, 3.6, [0.82, 0.84, 0.80], stoneMat);
+            roadMesh.addBox(bx, 2.15, bz, 2.8, 0.14, 2.8, [1.0, 0.84, 0.48], { matType: 8, emissive: 2.2 });
             roadMesh.addTarpSheet(bx, 2.5, bz, 5.0, 4.4, 0.14, 4, 4, [0.05, 0.48, 0.92], 1.1);
           } else {
             addBuilding(bx - 52, bz - 52, 26, 26, 26 + rng() * 20, 'skyscraper', rng);
@@ -484,10 +525,16 @@ window.CITY = (() => {
           for (let off = -80; off <= 80; off += 40) {
             addTree(bx + off + 13, eN - 0.9, 0.92, off % 80 === 0);
             addTree(bx + off - 13, eS + 0.9, 0.92, off % 80 !== 0);
+            // East-West Streetlight
             roadMesh.addCylinder(bx + off, 3.3, eN + 0.4, 0.08, 0.12, 6.4, 6, 'y', [0.32, 0.35, 0.38], { aoTop: 0.9, aoBot: 0.25, metal: 0.65, rough: 0.4 });
             roadMesh.addBox(bx + off, 6.5, eN - 0.8, 0.35, 0.14, 1.5, [0.9, 0.92, 0.95], chromeMat);
-            roadMesh.addBox(bx + off, 6.40, eN - 1.3, 0.32, 0.06, 0.5, [1.0, 0.92, 0.72], { matType: 5, emissive: 2.6 });
+            roadMesh.addBox(bx + off, 6.40, eN - 1.3, 0.36, 0.08, 0.56, [1.0, 0.92, 0.72], { matType: 8, emissive: 3.4 });
             circleObs.push({ x: bx + off, z: eN + 0.4, r: 0.35 });
+            // North-South Avenue Streetlight
+            roadMesh.addCylinder(eW + 0.4, 3.3, bz + off, 0.08, 0.12, 6.4, 6, 'y', [0.32, 0.35, 0.38], { aoTop: 0.9, aoBot: 0.25, metal: 0.65, rough: 0.4 });
+            roadMesh.addBox(eW - 0.8, 6.5, bz + off, 1.5, 0.14, 0.35, [0.9, 0.92, 0.95], chromeMat);
+            roadMesh.addBox(eW - 1.3, 6.40, bz + off, 0.56, 0.08, 0.36, [1.0, 0.92, 0.72], { matType: 8, emissive: 3.4 });
+            circleObs.push({ x: eW + 0.4, z: bz + off, r: 0.35 });
           }
         }
 

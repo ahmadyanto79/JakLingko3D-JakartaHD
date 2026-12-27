@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jaklingko-3d-v1';
+const CACHE_NAME = 'virjaklingko3d-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {

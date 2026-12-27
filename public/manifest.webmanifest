@@ -1,7 +1,7 @@
 {
-  "name": "JakLingko 3D Jakarta HD",
-  "short_name": "JakLingko 3D",
-  "description": "Simulator Angkot JakLingko 3D HD dengan 99 rute resmi DKI Jakarta",
+  "name": "VirJakLingko3D",
+  "short_name": "VirJakLingko3D",
+  "description": "VirJakLingko3D — Simulator Angkot Jakarta HD dengan 99 rute resmi DKI Jakarta",
   "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",

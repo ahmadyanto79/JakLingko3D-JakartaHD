@@ -43,14 +43,15 @@ window.RENDERER = (() => {
     const pbrProg    = createProgram(gl, S.PBR_VERT, S.PBR_FRAG);
     const rainProg   = createProgram(gl, S.RAIN_VERT, S.RAIN_FRAG);
     const splashProg = createProgram(gl, S.SPLASH_VERT, S.SPLASH_FRAG);
+    const smokeProg  = createProgram(gl, S.SMOKE_VERT, S.SMOKE_FRAG);
     const ssaoProg   = createProgram(gl, S.QUAD_VERT, S.SSAO_FRAG);
     const compProg   = createProgram(gl, S.QUAD_VERT, S.COMPOSITE_FRAG);
 
     const uShadow = getUniforms(gl, shadowProg, ['uModel', 'uLightVP', 'uTime']);
-    const uSky    = getUniforms(gl, skyProg, ['uInvVP', 'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uGroundHaze', 'uTime', 'uNightFactor', 'uRain', 'uWetness']);
+    const uSky    = getUniforms(gl, skyProg, ['uInvVP', 'uCamPos', 'uSunDir', 'uTrueSunDir', 'uMoonDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uGroundHaze', 'uTime', 'uNightFactor', 'uRain', 'uWetness']);
     const uPBR    = getUniforms(gl, pbrProg, [
       'uModel', 'uNormalMat', 'uVP', 'uLightVP', 'uTime', 'uShadowMap', 'uTex', 'uHasTex',
-      'uCamPos', 'uSunDir', 'uSunColor', 'uFillDir', 'uFillColor', 'uSkyColor', 'uGroundColor',
+      'uCamPos', 'uSunDir', 'uTrueSunDir', 'uMoonDir', 'uSunColor', 'uFillDir', 'uFillColor', 'uSkyColor', 'uGroundColor',
       'uNightFactor', 'uRain', 'uWetness', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle',
       'uTint', 'uTint2', 'uSkinTint'
     ]);
@@ -59,6 +60,7 @@ window.RENDERER = (() => {
       'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower'
     ]);
     const uSplash = getUniforms(gl, splashProg, ['uVP', 'uCamPos', 'uCamTarget', 'uTime', 'uRain', 'uSkyColor', 'uNightFactor']);
+    const uSmoke  = getUniforms(gl, smokeProg, ['uVP', 'uCamPos', 'uSkyColor', 'uSunColor', 'uNightFactor']);
     const uSSAO   = getUniforms(gl, ssaoProg, ['uDepthTex', 'uInvProj', 'uProj', 'uResolution']);
     const uComp   = getUniforms(gl, compProg, ['uSceneTex', 'uSsaoTex', 'uDepthTex', 'uResolution', 'uExposure', 'uUseSSAO']);
 
@@ -68,6 +70,22 @@ window.RENDERER = (() => {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
 
     const emptyVAO = gl.createVertexArray();
+
+    // Instanced Exhaust Smoke & Wet Tire Splash Particle Buffer (up to 400 soft puffs)
+    const MAX_SMOKE = 400;
+    const smokeData = new Float32Array(MAX_SMOKE * 8);
+    const smokeVAO = gl.createVertexArray();
+    const smokeBuf = gl.createBuffer();
+    gl.bindVertexArray(smokeVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, smokeBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, smokeData.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribDivisor(0, 1);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.vertexAttribDivisor(1, 1);
+    gl.bindVertexArray(null);
 
     // Shadow Map FBO (1536x1536 crisp HD over tight 54m extent)
     const SHADOW_RES = 1536;
@@ -237,9 +255,29 @@ window.RENDERER = (() => {
       const rawT = (h24 - a.h) / span;
       const t = 0.5 - 0.5 * Math.cos(rawT * Math.PI);
 
-      let sunDir = mixVec3(a.sunDir, b.sunDir, t);
-      const sdLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]) || 1;
-      sunDir = [sunDir[0] / sdLen, Math.max(0.24, sunDir[1] / sdLen), sunDir[2] / sdLen];
+      // True Astronomical Sun Trajectory (06:00 Sunrise East -> 12:00 Zenith -> 18:00 Sunset West)
+      const sunAngle = ((h24 - 6.0) / 24.0) * Math.PI * 2.0;
+      const sxRaw = Math.cos(sunAngle) * 0.97;
+      const syRaw = Math.sin(sunAngle);
+      const szRaw = 0.22;
+      const sdTrueLen = Math.hypot(sxRaw, syRaw, szRaw) || 1;
+      const trueSunDir = [sxRaw / sdTrueLen, syRaw / sdTrueLen, szRaw / sdTrueLen];
+
+      // True Lunar Trajectory (18:00 Moonrise East -> 00:00 Zenith -> 06:00 Moonset West)
+      const moonAngle = ((h24 - 18.0) / 24.0) * Math.PI * 2.0;
+      const mxRaw = Math.cos(moonAngle) * 0.96;
+      const myRaw = Math.sin(moonAngle);
+      const mzRaw = -0.24;
+      const mdLen = Math.hypot(mxRaw, myRaw, mzRaw) || 1;
+      const moonDir = [mxRaw / mdLen, myRaw / mdLen, mzRaw / mdLen];
+
+      // Key light / shadow caster blends smoothly from Sun (Day) to Moon (Night)
+      const nightBlend = Math.max(0, Math.min(1, (-trueSunDir[1] + 0.08) / 0.18));
+      const keyX = trueSunDir[0] * (1 - nightBlend) + moonDir[0] * nightBlend;
+      const keyY = Math.max(0.14, trueSunDir[1] * (1 - nightBlend) + moonDir[1] * nightBlend);
+      const keyZ = trueSunDir[2] * (1 - nightBlend) + moonDir[2] * nightBlend;
+      const kdLen = Math.hypot(keyX, keyY, keyZ) || 1;
+      const sunDir = [keyX / kdLen, keyY / kdLen, keyZ / kdLen];
 
       let fillDir = mixVec3(a.fillDir, b.fillDir, t);
       const fdLen = Math.hypot(fillDir[0], fillDir[1], fillDir[2]) || 1;
@@ -263,6 +301,8 @@ window.RENDERER = (() => {
       return {
         name: getPeriodName(h24),
         sunDir,
+        trueSunDir,
+        moonDir,
         sunColor,
         fillDir,
         fillColor,
@@ -294,7 +334,7 @@ window.RENDERER = (() => {
     function render(scene) {
       const {
         time, camPos, camTarget, fov, timeIdx = 0, clockHour, rainLevel = 0, wetness = 0, qualitySSAO,
-        drawCallsOpaque, drawCallsTransparent, shadowCasters,
+        drawCallsOpaque, drawCallsTransparent, shadowCasters, particles = [],
         headPosL, headPosR, headDir, headPower, cabinPos, cabinPower, focusTarget
       } = scene;
 
@@ -356,6 +396,8 @@ window.RENDERER = (() => {
       gl.uniformMatrix4fv(uSky.uInvVP, false, invVP);
       gl.uniform3fv(uSky.uCamPos, camPos);
       gl.uniform3fv(uSky.uSunDir, sunDir);
+      gl.uniform3fv(uSky.uTrueSunDir, tp.trueSunDir);
+      gl.uniform3fv(uSky.uMoonDir, tp.moonDir);
       gl.uniform3fv(uSky.uSunColor, tp.sunColor);
       gl.uniform3fv(uSky.uSkyZenith, tp.skyZenith);
       gl.uniform3fv(uSky.uSkyHorizon, tp.skyHorizon);
@@ -377,6 +419,8 @@ window.RENDERER = (() => {
       gl.uniform1f(uPBR.uTime, time);
       gl.uniform3fv(uPBR.uCamPos, camPos);
       gl.uniform3fv(uPBR.uSunDir, sunDir);
+      gl.uniform3fv(uPBR.uTrueSunDir, tp.trueSunDir);
+      gl.uniform3fv(uPBR.uMoonDir, tp.moonDir);
       gl.uniform3fv(uPBR.uSunColor, tp.sunColor);
       gl.uniform3fv(uPBR.uFillDir, fillDir);
       gl.uniform3fv(uPBR.uFillColor, tp.fillColor);
@@ -457,12 +501,40 @@ window.RENDERER = (() => {
         drawMesh(dc.mesh);
       }
 
-      // === PASS 2B: INSTANCED 3D FALLING RAIN STREAKS & GROUND SPLASH RIPPLES ===
+      // === PASS 2B: INSTANCED EXHAUST SMOKE, TIRE SPRAY & FALLING RAIN/SPLASHES ===
+      if (particles.length > 0) {
+        const pCount = Math.min(MAX_SMOKE, particles.length);
+        for (let i = 0; i < pCount; i++) {
+          const p = particles[i];
+          const b = i * 8;
+          smokeData[b]     = p.x;
+          smokeData[b + 1] = p.y;
+          smokeData[b + 2] = p.z;
+          smokeData[b + 3] = p.size;
+          smokeData[b + 4] = p.age;
+          smokeData[b + 5] = p.alpha;
+          smokeData[b + 6] = p.kind;
+          smokeData[b + 7] = p.seed;
+        }
+        gl.disable(gl.CULL_FACE);
+        gl.bindVertexArray(smokeVAO);
+        gl.bindBuffer(gl.ARRAY_BUFFER, smokeBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, smokeData.subarray(0, pCount * 8));
+        gl.useProgram(smokeProg);
+        gl.uniformMatrix4fv(uSmoke.uVP, false, vp);
+        gl.uniform3fv(uSmoke.uCamPos, camPos);
+        gl.uniform3fv(uSmoke.uSkyColor, tp.skyAmbient);
+        gl.uniform3fv(uSmoke.uSunColor, tp.sunColor);
+        gl.uniform1f(uSmoke.uNightFactor, tp.nightFactor);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, pCount);
+        gl.bindVertexArray(null);
+      }
+
       if (rainLevel > 0.015) {
         gl.disable(gl.CULL_FACE);
         gl.bindVertexArray(emptyVAO);
 
-        // Ground Splash Rings
+        // Ground Splash Rings + Crown Impact Droplets
         gl.useProgram(splashProg);
         gl.uniformMatrix4fv(uSplash.uVP, false, vp);
         gl.uniform3fv(uSplash.uCamPos, camPos);
@@ -471,7 +543,7 @@ window.RENDERER = (() => {
         gl.uniform1f(uSplash.uRain, rainLevel);
         gl.uniform3fv(uSplash.uSkyColor, tp.skyAmbient);
         gl.uniform1f(uSplash.uNightFactor, tp.nightFactor);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.floor(60 + rainLevel * 440));
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.floor(80 + rainLevel * 560));
 
         // 3D Falling Rain Streaks catching Headlights
         gl.useProgram(rainProg);

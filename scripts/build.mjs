@@ -30,7 +30,7 @@ const standaloneHtml = html.replace(
 );
 
 // Write standalone single-file HTML (works directly from disk/file://)
-fs.writeFileSync(path.join(distDir, 'jaklingko_3d_jakarta.html'), standaloneHtml, 'utf8');
+fs.writeFileSync(path.join(distDir, 'virjaklingko3d.html'), standaloneHtml, 'utf8');
 
 // Inject PWA manifest + Service Worker registration for GitHub Pages / Web App dist/index.html
 const pwaMeta = `  <link rel="manifest" href="./manifest.webmanifest" />\n  <meta name="theme-color" content="#0284c7" />\n`;
@@ -56,4 +56,4 @@ for (const asset of ['manifest.webmanifest', 'sw.js', 'icon.svg']) {
   }
 }
 
-console.log(`Build complete -> dist/index.html (${webAppHtml.length} bytes) & dist/jaklingko_3d_jakarta.html (${standaloneHtml.length} bytes)`);
+console.log(`Build complete -> dist/index.html (${webAppHtml.length} bytes) & dist/virjaklingko3d.html (${standaloneHtml.length} bytes)`);
