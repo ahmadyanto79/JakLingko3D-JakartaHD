@@ -92,8 +92,8 @@ window.RENDERER = (() => {
     gl.vertexAttribDivisor(1, 1);
     gl.bindVertexArray(null);
 
-    // Shadow Map FBO (1536x1536 crisp HD over tight 54m extent)
-    const SHADOW_RES = 1536;
+    // Shadow Map FBO (2048x2048 crisp HD over 62m extent)
+    const SHADOW_RES = 2048;
     const shadowTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, shadowTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
@@ -175,27 +175,27 @@ window.RENDERER = (() => {
       },
       {
         h: 7.4, name: 'Pagi',
-        sunDir: [-0.72, 0.46, 0.48], sunColor: [2.72, 2.38, 1.94],
-        fillDir: [0.68, 0.50, -0.45], fillColor: [0.80, 1.08, 1.42],
-        skyZenith: [0.14, 0.46, 0.90], skyHorizon: [0.78, 0.87, 0.96],
-        skyAmbient: [0.48, 0.58, 0.72], groundAmbient: [0.16, 0.15, 0.14],
-        nightFactor: 0.0, exposure: 1.04
+        sunDir: [-0.72, 0.46, 0.48], sunColor: [2.95, 2.55, 2.08],
+        fillDir: [0.68, 0.50, -0.45], fillColor: [0.76, 1.08, 1.48],
+        skyZenith: [0.06, 0.36, 0.90], skyHorizon: [0.48, 0.74, 0.98],
+        skyAmbient: [0.44, 0.58, 0.76], groundAmbient: [0.16, 0.15, 0.14],
+        nightFactor: 0.0, exposure: 1.02
       },
       {
         h: 12.5, name: 'Siang',
-        sunDir: [0.26, 0.89, 0.36], sunColor: [2.84, 2.70, 2.50],
-        fillDir: [-0.45, 0.48, -0.65], fillColor: [0.82, 1.02, 1.36],
-        skyZenith: [0.10, 0.42, 0.88], skyHorizon: [0.68, 0.82, 0.94],
-        skyAmbient: [0.50, 0.62, 0.76], groundAmbient: [0.20, 0.18, 0.16],
-        nightFactor: 0.0, exposure: 0.96
+        sunDir: [0.26, 0.89, 0.36], sunColor: [3.15, 2.98, 2.74],
+        fillDir: [-0.45, 0.48, -0.65], fillColor: [0.78, 1.04, 1.44],
+        skyZenith: [0.04, 0.32, 0.88], skyHorizon: [0.44, 0.72, 0.98],
+        skyAmbient: [0.46, 0.62, 0.80], groundAmbient: [0.20, 0.18, 0.16],
+        nightFactor: 0.0, exposure: 0.95
       },
       {
         h: 16.6, name: 'Sore',
-        sunDir: [0.68, 0.42, 0.58], sunColor: [2.85, 2.18, 1.48],
-        fillDir: [-0.65, 0.48, -0.55], fillColor: [0.78, 1.04, 1.42],
-        skyZenith: [0.12, 0.36, 0.78], skyHorizon: [0.92, 0.72, 0.56],
-        skyAmbient: [0.42, 0.50, 0.64], groundAmbient: [0.16, 0.14, 0.12],
-        nightFactor: 0.0, exposure: 1.08
+        sunDir: [0.68, 0.42, 0.58], sunColor: [3.00, 2.28, 1.56],
+        fillDir: [-0.65, 0.48, -0.55], fillColor: [0.74, 1.02, 1.44],
+        skyZenith: [0.07, 0.30, 0.78], skyHorizon: [0.84, 0.70, 0.58],
+        skyAmbient: [0.40, 0.50, 0.66], groundAmbient: [0.16, 0.14, 0.12],
+        nightFactor: 0.0, exposure: 1.06
       },
       {
         h: 18.2, name: 'Sore',
@@ -358,13 +358,13 @@ window.RENDERER = (() => {
       mat4Invert(invVP, vp);
 
       // Compute Texel-Snapped Sun Shadow Ortho Matrix centered on Angkot
-      const shadowExtent = 54.0;
+      const shadowExtent = 62.0;
       const texelSize = (shadowExtent * 2) / SHADOW_RES;
       const snapX = Math.floor(focusTarget[0] / texelSize) * texelSize;
       const snapZ = Math.floor(focusTarget[2] / texelSize) * texelSize;
-      const lEye = [snapX + sunDir[0] * 110, sunDir[1] * 110, snapZ + sunDir[2] * 110];
+      const lEye = [snapX + sunDir[0] * 220, sunDir[1] * 220, snapZ + sunDir[2] * 220];
       mat4LookAt(lightView, lEye, [snapX, 0, snapZ], [0, 1, 0]);
-      mat4Ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, 5.0, 250.0);
+      mat4Ortho(lightProj, -shadowExtent, shadowExtent, -shadowExtent, shadowExtent, 5.0, 460.0);
       mat4Mul(lightVP, lightProj, lightView);
 
       // === PASS 1: SUN SHADOW DEPTH MAP ===

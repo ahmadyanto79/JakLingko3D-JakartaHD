@@ -162,8 +162,11 @@ for (const file of srcFiles) {
   vm.runInNewContext(fs.readFileSync(path.join(root, file), 'utf8'), simCtx);
 }
 const mockWorld = simCtx.window.CITY.buildJakartaWorld(stubGL);
-if (!mockWorld.concreteMesh || !mockWorld.flyoverRoadMesh || !mockWorld.grassMaskTex || !mockWorld.fountainCenter) {
-  throw new Error('Expected concreteMesh, flyoverRoadMesh, grassMaskTex, and fountainCenter on Jakarta world');
+if (!mockWorld.concreteMesh || !mockWorld.flyoverRoadMesh || !mockWorld.asphaltMesh || !mockWorld.grassMaskTex || !mockWorld.fountainCenter) {
+  throw new Error('Expected concreteMesh, flyoverRoadMesh, asphaltMesh, grassMaskTex, and fountainCenter on Jakarta world');
+}
+if (typeof simCtx.window.TEX.createAsphaltTex !== 'function') {
+  throw new Error('Missing high-res TEX.createAsphaltTex generator');
 }
 const mockTrafficMeshes = simCtx.window.ANGKOT.buildTrafficMeshes(stubGL);
 for (const pKey of ['plateCar', 'plateSedan', 'plateSUV', 'platePickup', 'plateJakAI', 'plateBus', 'plateMotor']) {
@@ -288,5 +291,11 @@ const brakeDbg = simCtx.window.GAME.getDebugState();
 if (!brakeDbg.braking || !brakeDbg.seinR || brakeDbg.seinL) {
   throw new Error(`Expected brake light ON and right turn signal ON, got braking=${brakeDbg.braking}, seinL=${brakeDbg.seinL}, seinR=${brakeDbg.seinR}`);
 }
+if ((brakeDbg.crowdCount || 0) < 180) {
+  throw new Error(`Expected >= 180 sidewalk pedestrians, got ${brakeDbg.crowdCount}`);
+}
+if (!shaderCtx.window.SHADERS.SKY_FRAG.includes('cirrusUV') || !shaderCtx.window.SHADERS.PBR_FRAG.includes('poisson[9]') || !shaderCtx.window.SHADERS.SSAO_FRAG.includes('12.0')) {
+  throw new Error('Missing upgraded multi-layer clouds, 9-tap Poisson shadows, or 12-tap SSAO shader passes');
+}
 
-console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), auto-lights, ${maxElevatedCount} elevated flyover vehicles, ${grassInstDraws} grass inst, infrequent rain (${initialDryFrames} dry -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} smoke/splash inst, HiAce steering/suspension/brake/sein verified, ${uniformMatrixCount} matrix checks, 0 NaNs.`);
+console.log(`Test passed: ${srcFiles.length} JS modules checked, ${routes.length} routes + round-trips verified, 24h cycle (${[...seenPeriods].join('/')}), auto-lights, ${brakeDbg.crowdCount} sidewalk pedestrians, ${maxElevatedCount} elevated flyover vehicles, ${grassInstDraws} grass inst, infrequent rain (${initialDryFrames} dry -> ${maxRainInstanced} rain -> Becek -> dry), ${smokeInstDraws} smoke/splash inst, HiAce steering/suspension/brake/sein verified, ${uniformMatrixCount} matrix checks, 0 NaNs.`);

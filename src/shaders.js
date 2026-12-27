@@ -112,7 +112,7 @@ void main() {
   float up = clamp(dir.y, 0.0, 1.0);
   vec3 zen = mix(uSkyZenith, mix(vec3(0.11, 0.14, 0.19), vec3(0.015, 0.02, 0.035), uNightFactor), uRain * 0.78);
   vec3 hor = mix(uSkyHorizon, mix(vec3(0.32, 0.36, 0.42), vec3(0.04, 0.055, 0.09), uNightFactor), uRain * 0.72);
-  vec3 col = mix(hor, zen, pow(up, 0.55));
+  vec3 col = mix(hor, zen, pow(up, 0.42));
   if (dir.y < 0.0) {
     col = mix(hor, uGroundHaze, clamp(-dir.y * 4.5, 0.0, 1.0));
   }
@@ -176,21 +176,47 @@ void main() {
     }
   }
 
-  // Volumetric Morning-to-Evening Drifting Cumulus Clouds (soft wispy veil at night, heavy monsoon deck in rain)
-  if (dir.y > 0.01) {
+  // Realistic Two-Layer Drifting Jakarta Clouds (High Feathery Cirrus + 3D Sun-Lit Self-Shaded Cumulus Puffs)
+  if (dir.y > 0.008) {
     float drift = mix(0.0075, 0.024, uRain);
-    vec2 cloudUV = dir.xz / (dir.y + 0.14) * 1.08 + vec2(uTime * drift, uTime * drift * 0.42);
-    float c1 = fbm(cloudUV);
-    float c2 = fbm(cloudUV * 2.15 + vec2(3.7, 1.9));
-    float c = c1 * 0.68 + c2 * 0.32;
-    float thr = mix(0.45, 0.13, uRain);
-    float cloudMask = smoothstep(thr, 0.77, c) * smoothstep(0.01, 0.15, dir.y);
-    vec3 clearCloud = mix(hor * 1.08, vec3(1.0, 0.97, 0.92) * (1.0 - 0.74 * uNightFactor), 0.72);
-    clearCloud += mix(sunHorizonWarm, uSunColor * 0.65, smoothstep(0.0, 0.35, max(0.0, sunElev))) * pow(sunDot, 5.0) * (0.58 * sunVis);
-    clearCloud += vec3(0.32, 0.44, 0.68) * pow(moonDot, 8.0) * (0.35 * moonVis);
-    vec3 stormCloud = mix(vec3(0.14, 0.17, 0.22), vec3(0.03, 0.04, 0.06), uNightFactor) + hor * 0.25;
+    float hMask = smoothstep(0.008, 0.14, dir.y);
+
+    // Layer A: High-altitude wispy cirrus streaks catching sunlight against azure blue sky
+    vec2 cirrusUV = (dir.xz / (dir.y + 0.28)) * vec2(0.85, 2.15) + vec2(uTime * 0.0042, uTime * 0.0020);
+    float cirRaw = fbm(cirrusUV) * 0.65 + (1.0 - abs(noise(cirrusUV * 2.7) * 2.0 - 1.0)) * 0.35;
+    float cirMask = smoothstep(0.56, 0.86, cirRaw) * hMask * (1.0 - uRain * 0.82) * (1.0 - 0.72 * uNightFactor);
+    vec3 cirCol = mix(vec3(0.94, 0.97, 1.0), sunHorizonWarm, twilightBand * 0.55);
+    col = mix(col, cirCol, cirMask * 0.42);
+
+    // Layer B: Billowy Cumulus Cloud Deck with Directional Sun-Step Shadowing & Silver Lining!
+    float curvY = dir.y + 0.15 + 0.06 * (1.0 - up);
+    vec2 cloudUV = dir.xz / curvY * 1.18 + vec2(uTime * drift, uTime * drift * 0.38);
+    float cBase = fbm(cloudUV);
+    float cPuff = 1.0 - abs(noise(cloudUV * 2.35 + vec2(3.7, 1.9)) * 2.0 - 1.0);
+    float cFine = noise(cloudUV * 5.2 - vec2(1.4, 4.1));
+    float c = cBase * 0.56 + cPuff * 0.30 + cFine * 0.14;
+
+    // Sample offset toward sun direction for self-shadowed cloud bellies vs sunlit top crests!
+    vec2 sunStep = normalize(trueS.xz + vec2(0.001, 0.001)) * 0.14;
+    float cSun = fbm(cloudUV + sunStep) * 0.62 + (1.0 - abs(noise((cloudUV + sunStep) * 2.35 + vec2(3.7, 1.9)) * 2.0 - 1.0)) * 0.38;
+    float cloudLitFactor = clamp(0.50 + (c - cSun) * 2.8 + up * 0.18, 0.16, 1.0);
+
+    float thr = mix(0.47, 0.14, uRain);
+    float cloudMask = smoothstep(thr, 0.78, c) * hMask;
+    float thinEdge = smoothstep(thr, thr + 0.14, c) * (1.0 - smoothstep(thr + 0.14, 0.80, c));
+
+    vec3 cloudShadowCol = mix(hor * 0.86 + vec3(0.04, 0.08, 0.14), vec3(0.04, 0.06, 0.10), uNightFactor);
+    vec3 cloudCrestCol  = mix(vec3(1.0, 0.99, 0.96), vec3(0.24, 0.30, 0.44), uNightFactor);
+    cloudCrestCol += mix(sunHorizonWarm, uSunColor * 0.52, smoothstep(0.0, 0.36, max(0.0, sunElev))) * (0.28 + 0.52 * pow(sunDot, 5.0)) * sunVis;
+    cloudCrestCol += vec3(0.32, 0.44, 0.68) * pow(moonDot, 8.0) * (0.38 * moonVis);
+    vec3 clearCloud = mix(cloudShadowCol, cloudCrestCol, cloudLitFactor) + vec3(1.0, 0.95, 0.84) * pow(sunDot, 10.0) * thinEdge * sunVis * 0.65;
+
+    vec3 stormShadow = mix(vec3(0.10, 0.12, 0.17), vec3(0.02, 0.03, 0.05), uNightFactor);
+    vec3 stormCrest  = mix(vec3(0.24, 0.28, 0.35), vec3(0.05, 0.07, 0.10), uNightFactor) + hor * 0.22;
+    vec3 stormCloud  = mix(stormShadow, stormCrest, cloudLitFactor);
+
     vec3 cloudLit = mix(clearCloud, stormCloud, uRain * 0.88);
-    float cloudOpacity = mix(0.76 - 0.50 * uNightFactor, 0.93, uRain);
+    float cloudOpacity = mix(0.84 - 0.54 * uNightFactor, 0.94, uRain);
     col = mix(col, cloudLit, cloudMask * cloudOpacity);
   }
 
@@ -355,17 +381,24 @@ vec2 calcRainRipples(vec2 wp, float t) {
   return normSum;
 }
 
-// Procedural High-Contrast Environment Map for Mirror Chrome, Puddles, Sun/Moon Reflections & Neon Skyline
+// Procedural High-Contrast Environment Map for Mirror Chrome, Vehicle Windows, Puddles, Sun/Moon & Neon Skyline
 vec3 sampleEnv(vec3 R, float rough) {
   float up = clamp(R.y, 0.0, 1.0);
-  vec3 zenithCol = mix(vec3(0.06, 0.22, 0.56), vec3(0.01, 0.02, 0.05), uNightFactor);
-  vec3 horizCol  = mix(vec3(0.72, 0.58, 0.48), vec3(0.06, 0.09, 0.16), uNightFactor);
+  vec3 zenithCol = mix(vec3(0.04, 0.30, 0.86), vec3(0.01, 0.02, 0.05), uNightFactor);
+  vec3 horizCol  = mix(vec3(0.48, 0.74, 0.98), vec3(0.06, 0.09, 0.16), uNightFactor);
   zenithCol = mix(zenithCol, mix(vec3(0.12, 0.15, 0.20), vec3(0.02, 0.03, 0.05), uNightFactor), uRain * 0.72);
   horizCol  = mix(horizCol,  mix(vec3(0.32, 0.36, 0.42), vec3(0.05, 0.07, 0.11), uNightFactor), uRain * 0.68);
-  vec3 sky = mix(horizCol, zenithCol, pow(max(up, 0.0001), 0.55));
+  vec3 sky = mix(horizCol, zenithCol, pow(max(up, 0.0001), 0.44));
+  if (R.y > 0.02) {
+    vec2 rCloudUV = R.xz / (R.y + 0.16) * 1.15 + vec2(uTime * 0.008, uTime * 0.003);
+    float rc = fbm2(rCloudUV);
+    float rCloudMask = smoothstep(0.47, 0.77, rc) * smoothstep(0.02, 0.18, R.y) * (1.0 - 0.76 * uNightFactor) * (1.0 - uRain * 0.72);
+    vec3 rCloudCol = mix(vec3(1.0, 0.99, 0.96), vec3(0.42, 0.46, 0.54), rough);
+    sky = mix(sky, rCloudCol, rCloudMask * mix(0.86, 0.32, rough));
+  }
   if (R.y < 0.0) {
     float stripe = smoothstep(0.95, 0.995, abs(sin(R.x * 10.0)));
-    vec3 gDark = mix(vec3(0.025, 0.028, 0.034), vec3(0.012, 0.014, 0.018), uNightFactor);
+    vec3 gDark = mix(vec3(0.028, 0.032, 0.038), vec3(0.012, 0.014, 0.018), uNightFactor);
     sky = mix(gDark, vec3(0.35, 0.32, 0.24), stripe * (1.0 - rough) * 0.55);
   } else {
     float az = atan(R.z, R.x);
@@ -373,15 +406,15 @@ vec3 sampleEnv(vec3 R, float rough) {
     if (R.y < bldg) {
       float litWin = step(0.58, hash21(vec2(floor(az * 46.0), floor(R.y * 74.0))));
       vec3 winGlow = mix(vec3(1.0, 0.80, 0.42), vec3(0.30, 0.85, 1.0), step(0.84, hash21(vec2(floor(az * 20.0), floor(R.y * 30.0)))));
-      sky = mix(vec3(0.035, 0.045, 0.07), winGlow * (0.22 + 1.15 * uNightFactor), litWin);
+      sky = mix(vec3(0.04, 0.055, 0.085), winGlow * (0.22 + 1.15 * uNightFactor), litWin);
     }
   }
   vec3 trueS = normalize(uTrueSunDir);
   float sunVis = smoothstep(-0.04, 0.08, trueS.y) * (1.0 - uRain * 0.84);
   float sDot = max(dot(R, trueS), 0.0);
-  float expSun = mix(360.0, 14.0, rough * rough);
+  float expSun = mix(420.0, 14.0, rough * rough);
   vec3 sunRefCol = mix(vec3(1.0, 0.52, 0.18), uSunColor, smoothstep(0.0, 0.35, max(0.0, trueS.y)));
-  sky += sunRefCol * pow(max(sDot, 0.0001), expSun) * mix(5.2, 0.42, rough) * sunVis;
+  sky += sunRefCol * pow(max(sDot, 0.0001), expSun) * mix(6.4, 0.45, rough) * sunVis;
 
   vec3 mDir = normalize(uMoonDir);
   float moonVis = smoothstep(-0.04, 0.08, mDir.y) * smoothstep(0.10, 0.52, uNightFactor) * (1.0 - uRain * 0.88);
@@ -400,15 +433,29 @@ float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L) {
     return 1.0;
   }
   float cosTheta = clamp(dot(N, L), 0.0, 1.0);
-  float bias = max(0.0014 * (1.0 - cosTheta), 0.00038);
-  vec2 ts = 1.15 / vec2(textureSize(uShadowMap, 0));
+  float bias = max(0.0012 * (1.0 - cosTheta), 0.00034);
+  vec2 ts = 1.45 / vec2(textureSize(uShadowMap, 0));
+  float ang = hash21(gl_FragCoord.xy) * 6.2831853;
+  float s = sin(ang), c = cos(ang);
+  mat2 rot = mat2(c, -s, s, c);
+
+  vec2 poisson[9] = vec2[](
+    vec2( 0.000,  0.000),
+    vec2(-0.613,  0.224), vec2( 0.585, -0.251),
+    vec2(-0.231, -0.598), vec2( 0.244,  0.591),
+    vec2(-0.912, -0.342), vec2( 0.892,  0.371),
+    vec2( 0.356, -0.899), vec2(-0.372,  0.884)
+  );
   float shadow = 0.0;
-  vec2 taps[5] = vec2[](vec2(0.0, 0.0), vec2(-1.0, -0.5), vec2(1.0, 0.5), vec2(-0.5, 1.0), vec2(0.5, -1.0));
-  for (int i = 0; i < 5; i++) {
-    float pcfDepth = texture(uShadowMap, proj.xy + taps[i] * ts).r;
+  for (int i = 0; i < 9; i++) {
+    vec2 uvOff = (rot * poisson[i]) * ts;
+    float pcfDepth = texture(uShadowMap, proj.xy + uvOff).r;
     shadow += (proj.z - bias > pcfDepth) ? 0.0 : 1.0;
   }
-  return shadow * 0.2;
+  float rawShadow = shadow / 9.0;
+  float edgeX = min(smoothstep(0.01, 0.07, proj.x), smoothstep(0.99, 0.93, proj.x));
+  float edgeY = min(smoothstep(0.01, 0.07, proj.y), smoothstep(0.99, 0.93, proj.y));
+  return mix(1.0, rawShadow, edgeX * edgeY);
 }
 
 float DistributionGGX(vec3 N, vec3 H, float roughness) {
@@ -500,22 +547,32 @@ void main() {
         nightEmit += offTone * litOffice * isGlass * nGlowMask * (0.70 + 0.60 * fract(wRnd * 7.1));
       }
     } else if (abs(texId - 7.0) < 0.2) {
-      float eps = 1.0 / 512.0;
+      float eps = 1.0 / 1024.0;
       float lR = dot(texture(uTex, vUV + vec2(eps, 0.0)).rgb, vec3(0.33));
       float lU = dot(texture(uTex, vUV + vec2(0.0, eps)).rgb, vec3(0.33));
-      vec3 bVec = vec3((texLum - lR) * 1.9, (texLum - lU) * 1.9, 0.0);
-      N = normalize(N + bVec * 0.42);
+      vec3 bVec = vec3((texLum - lR) * 2.1, (texLum - lU) * 2.1, 0.0);
+      N = normalize(N + bVec * 0.44);
     }
   }
 
   float wetPuddle = 0.0;
   float waterSheen = 0.0;
 
-  // Procedural HD Detail + Realistic Wet Puddles ("becekan") & Ripples that dry smoothly when sunny
+  // Procedural HD Detail + 1024x1024 Asphalt Texture + Realistic Wet Puddles ("becekan")
   if (abs(texId - 1.0) < 0.2) {
     vec2 wp = vWorldPos.xz;
     float grain = vnoise(wp * 14.0) * 0.22 + vnoise(wp * 42.0) * 0.12;
-    albedo = vec3(0.032, 0.035, 0.041) * (0.82 + grain);
+    if (uHasTex > 0.5) {
+      albedo *= (0.86 + grain * 0.42);
+      float epsA = 1.0 / 1024.0;
+      float aC = dot(texture(uTex, vUV).rgb, vec3(0.33));
+      float aR = dot(texture(uTex, vUV + vec2(epsA, 0.0)).rgb, vec3(0.33));
+      float aU = dot(texture(uTex, vUV + vec2(0.0, epsA)).rgb, vec3(0.33));
+      float bAmp = mix(1.0, 0.05, clamp(uWetness * 0.85, 0.0, 1.0));
+      N = normalize(N + vec3((aC - aR) * 0.65 * bAmp, 0.0, (aC - aU) * 0.65 * bAmp));
+    } else {
+      albedo = vec3(0.032, 0.035, 0.041) * (0.82 + grain);
+    }
     rough = clamp(0.76 + (vnoise(wp * 3.2) - 0.5) * 0.18, 0.58, 0.95);
     float puddleBase = fbm2(wp * 0.068) * 0.70 + vnoise(wp * 0.22) * 0.30;
     wetPuddle = smoothstep(0.68 - uWetness * 0.40, 0.84 - uWetness * 0.26, puddleBase) * smoothstep(0.02, 0.42, uWetness);
@@ -639,8 +696,8 @@ void main() {
     rough = mix(0.48, 0.16, uWetness * 0.8);
     metal = 0.0;
   } else if (abs(matType - 4.0) < 0.2) {
-    rough = 0.035;
-    metal = 0.15;
+    rough = 0.024;
+    metal = 0.20;
   } else if (abs(matType - 8.0) < 0.2) {
     float nGlowMask = smoothstep(0.10, 0.62, max(uNightFactor, uRain * 0.38));
     vec3 wEnv = sampleEnv(reflect(-V, N), 0.06);
@@ -686,9 +743,9 @@ void main() {
     return;
   }
 
-  // === COOK-TORRANCE PBR + DUAL-LIGHT + RIM + SUN-BACKLIT TARP ===
+  // === COOK-TORRANCE PBR + DUAL-LIGHT + RIM + VEHICLE GLASS REFLECTIONS ===
   vec3 F0 = mix(vec3(0.04 + waterSheen * 0.045), albedo, metal);
-  if (abs(matType - 4.0) < 0.2) F0 = vec3(0.12);
+  if (abs(matType - 4.0) < 0.2) F0 = vec3(0.18);
 
   vec3 L1 = normalize(uSunDir);
   vec3 L2 = normalize(uFillDir);
@@ -719,13 +776,16 @@ void main() {
   vec3 F_env = fresnelSchlick(NdotV, F0);
   vec3 kD_env = (1.0 - F_env) * (1.0 - metal);
 
-  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.25 : mix(0.26, 0.92, metal) + waterSheen);
+  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.72 : mix(0.26, 0.92, metal) + waterSheen);
   vec3 coatAdd = vec3(0.0);
   if (uIsVehicle > 0.5 && abs(matType) < 0.2 && metal < 0.45 && rough < 0.55) {
     float cNDF = DistributionGGX(N, H1, 0.065);
-    float cF = 0.045 + 0.955 * pow(clamp(1.0 - max(dot(H1, V), 0.0), 0.0001, 1.0), 5.0);
+    float cF = 0.045 + 0.955 * pow(clamp(1.0 - max(dot(H1, V), 0.0001), 0.0001, 1.0), 5.0);
     float cFresV = 0.045 + 0.955 * pow(clamp(1.0 - NdotV, 0.0001, 1.0), 5.0);
-    coatAdd = vec3(cNDF * cF * 0.22) * uSunColor * NdotL1 * shadow + sampleEnv(R, 0.05) * cFresV * 0.72;
+    coatAdd = vec3(cNDF * cF * 0.22) * uSunColor * NdotL1 * shadow + sampleEnv(R, 0.05) * cFresV * 0.78;
+  } else if (abs(matType - 4.0) < 0.2) {
+    float gFresV = 0.08 + 0.92 * pow(clamp(1.0 - NdotV, 0.0001, 1.0), 3.6);
+    coatAdd = envRefl * gFresV * 0.48 + vec3(DistributionGGX(N, H1, 0.032)) * uSunColor * NdotL1 * shadow * 0.14;
   }
   vec3 ambient = (kD_env * albedo * hemi * 0.72 + envRefl * F_env * iblStrength + coatAdd) * localAO;
 
@@ -768,7 +828,8 @@ void main() {
 
   float outAlpha = 1.0;
   if (abs(matType - 4.0) < 0.2) {
-    outAlpha = mix(0.14, 0.54, pow(max(1.0 - NdotV, 0.0001), 2.2));
+    float reflGlint = clamp(dot(spec1 + coatAdd, vec3(0.33)) * 0.12, 0.0, 0.24);
+    outAlpha = clamp(mix(0.15, 0.60, pow(max(1.0 - NdotV, 0.0001), 1.95)) + reflGlint, 0.15, 0.78);
   } else if (abs(matType - 7.0) < 0.2) {
     outAlpha = clamp(vExtra.z, 0.0, 0.85);
     color = mix(uSkyColor, vColor, 0.55) * 0.82;
@@ -1242,7 +1303,7 @@ void main() {
 
   vec3 P = getViewPos(vUV);
   float dist = -P.z;
-  float fade = 1.0 - smoothstep(42.0, 105.0, dist);
+  float fade = 1.0 - smoothstep(52.0, 125.0, dist);
   if (fade <= 0.01) {
     fragColor = vec4(1.0);
     return;
@@ -1260,16 +1321,17 @@ void main() {
 
   float angleOff = hash12(gl_FragCoord.xy) * 6.2831853;
   float occ = 0.0;
-  float radius = clamp(0.55 + dist * 0.012, 0.42, 1.25);
+  float radius = clamp(0.45 + dist * 0.014, 0.38, 1.38);
 
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 12; i++) {
     float fi = float(i);
     float ang = angleOff + fi * 2.3999632;
-    float rFrac = (fi + 0.5) / 6.0;
-    vec3 dir = normalize(vec3(cos(ang) * sqrt(rFrac), sin(ang) * sqrt(rFrac), 0.35 + 0.5 * rFrac));
+    float rFrac = (fi + 0.5) / 12.0;
+    vec3 dir = normalize(vec3(cos(ang) * sqrt(rFrac), sin(ang) * sqrt(rFrac), 0.32 + 0.55 * rFrac));
     if (dot(dir, N) < 0.0) dir = -dir;
 
-    vec3 samplePos = P + dir * radius * (0.28 + 0.72 * rFrac);
+    float sampleRad = radius * (0.20 + 0.80 * rFrac * rFrac);
+    vec3 samplePos = P + dir * sampleRad;
     vec4 offset = uProj * vec4(samplePos, 1.0);
     vec2 sampleUV = (offset.xy / offset.w) * 0.5 + 0.5;
     if (sampleUV.x < 0.0 || sampleUV.x > 1.0 || sampleUV.y < 0.0 || sampleUV.y > 1.0) continue;
@@ -1277,14 +1339,14 @@ void main() {
     vec3 hitPos = getViewPos(sampleUV);
     float dz = hitPos.z - samplePos.z;
     float rangeCheck = smoothstep(0.0, 1.0, radius / max(abs(P.z - hitPos.z), 0.001));
-    float bias = 0.044 + dist * 0.0014;
+    float bias = 0.036 + dist * 0.0013;
     if (dz > bias) {
-      occ += rangeCheck * smoothstep(bias, bias + 0.24, dz);
+      occ += rangeCheck * smoothstep(bias, bias + 0.26, dz);
     }
   }
 
-  float ao = 1.0 - (occ / 6.0) * 1.45 * fade;
-  ao = clamp(pow(max(ao, 0.0001), 1.35), 0.16, 1.0);
+  float ao = 1.0 - (occ / 12.0) * 1.62 * fade;
+  ao = clamp(pow(max(ao, 0.0001), 1.45), 0.14, 1.0);
   fragColor = vec4(ao, ao, ao, 1.0);
 }`,
 
@@ -1324,16 +1386,18 @@ void main() {
 
   float ao = 1.0;
   if (uUseSSAO > 0.5 && depthCenter < 0.9996) {
-    vec2 px = 1.25 / (uResolution * 0.5);
-    float sumAO = texture(uSsaoTex, vUV).r * 1.5;
-    float sumW = 1.5;
-    vec2 bOff[4] = vec2[](vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0));
-    for (int i = 0; i < 4; i++) {
-      vec2 suv = clamp(vUV + bOff[i] * px, 0.001, 0.999);
-      float d = texture(uDepthTex, suv).r;
-      float w = exp(-abs(d - depthCenter) * 1600.0);
-      sumAO += texture(uSsaoTex, suv).r * w;
-      sumW += w;
+    vec2 px = 1.15 / (uResolution * 0.5);
+    float sumAO = 0.0;
+    float sumW = 0.0;
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        vec2 suv = clamp(vUV + vec2(float(dx), float(dy)) * px, 0.001, 0.999);
+        float d = texture(uDepthTex, suv).r;
+        float spatialW = (dx == 0 && dy == 0) ? 1.5 : 1.0;
+        float w = spatialW * exp(-abs(d - depthCenter) * 2200.0);
+        sumAO += texture(uSsaoTex, suv).r * w;
+        sumW += w;
+      }
     }
     ao = sumAO / max(sumW, 0.0001);
   }

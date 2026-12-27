@@ -58,8 +58,9 @@ window.CITY = (() => {
     const rng = makeRng(202612);
     speedBumps.length = 0;
 
-    // Global Base Roadway Mesh (Asphalt, Markings, Zebra Crossings, Speed Bumps) + Elevated Concrete Viaduct Meshes
+    // Global Base Roadway Mesh (Turf, Markings, Crosswalks, Speed Bumps) + Dedicated High-Res Asphalt + Elevated Viaduct Meshes
     const roadBaseMesh = new MeshBuilder();
+    const asphaltMesh = new MeshBuilder();
     const flyoverRoadMesh = new MeshBuilder();
     const concreteMesh = new MeshBuilder();
     const colliders = [];     // AABB colliders: buildings, fenced yards, Monas, Bundaran HI
@@ -98,7 +99,7 @@ window.CITY = (() => {
       }
     }
 
-    const asphaltCol = [0.16, 0.17, 0.19];
+    const asphaltCol = [0.22, 0.23, 0.25];
     const chromeMat  = { matType: 1, rough: 0.04, metal: 0.99 };
     const rustMat    = { matType: 2, rough: 0.92, metal: 0.18 };
     const skyMat     = { texId: 6, rough: 0.20, metal: 0.40, tileUV: 0.08 };
@@ -111,25 +112,25 @@ window.CITY = (() => {
     const leafMat    = { texId: 7, rough: 0.88, metal: 0.0 };
     const grassMat   = { texId: 9, rough: 0.90, metal: 0.0, aoTop: 0.90, aoBot: 0.45 };
 
-    // 1. Base City Ground Plane & Subdivided Asphalt Roads (15cm clear below asphalt -> zero Z-fighting!)
+    // 1. Base City Ground Plane & Subdivided High-Res Textured Asphalt Roads (15cm clear below asphalt -> zero Z-fighting!)
     roadBaseMesh.addBox(0, -0.25, 0, 1280, 0.20, 1280, [0.14, 0.26, 0.08], { ...grassMat, aoTop: 0.88, aoBot: 0.5 });
 
     const roadSegs = [-520, -312, -104, 104, 312, 520];
     for (let g of GRID) {
       for (let s = 0; s < roadSegs.length - 1; s++) {
         const a = roadSegs[s], b = roadSegs[s + 1];
-        const v0 = (a + 520) / 26.0, v1 = (b + 520) / 26.0;
+        const v0 = (a + 520) / 16.0, v1 = (b + 520) / 16.0;
         // North-South Road (normal strictly +Y = CCW)
-        roadBaseMesh.addQuad(
+        asphaltMesh.addQuad(
           [g - ROAD_HALF, 0.003, b], [g + ROAD_HALF, 0.003, b],
           [g + ROAD_HALF, 0.003, a], [g - ROAD_HALF, 0.003, a],
           [0, 1, 0], [[0, v1], [1, v1], [1, v0], [0, v0]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
         );
-        // East-West Road (+Y CCW)
-        roadBaseMesh.addQuad(
+        // East-West Road (+Y CCW, U along lane width so wheel tracks follow road!)
+        asphaltMesh.addQuad(
           [a, 0.001, g + ROAD_HALF], [b, 0.001, g + ROAD_HALF],
           [b, 0.001, g - ROAD_HALF], [a, 0.001, g - ROAD_HALF],
-          [0, 1, 0], [[v0, 0], [v1, 0], [v1, 1], [v0, 1]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
+          [0, 1, 0], [[1, v0], [1, v1], [0, v1], [0, v0]], asphaltCol, [0.82, 0.82, 0.82, 0.82], { texId: 1, rough: 0.78 }
         );
       }
 
@@ -849,11 +850,11 @@ window.CITY = (() => {
         concreteMesh.addBox(x - wingW * 0.5 + 0.35, deckY + 0.48, 0, 0.58, 0.96, deckLen, [0.82, 0.83, 0.85], concMat);
         concreteMesh.addBox(x + wingW * 0.5 - 0.35, deckY + 0.48, 0, 0.58, 0.96, deckLen, [0.82, 0.83, 0.85], concMat);
         concreteMesh.addBox(x, deckY + 0.24, 0, 0.34, 0.48, deckLen, [0.76, 0.77, 0.79], concMat); // Median concrete barrier!
-        // Wet-reactive Asphalt Roadway on top of Flyover + Lane Markings!
-        flyoverRoadMesh.addQuad(
+        // Wet-reactive High-Res Asphalt Roadway on top of Flyover + Lane Markings!
+        asphaltMesh.addQuad(
           [x - 5.6, deckY + 0.045, 500], [x + 5.6, deckY + 0.045, 500],
           [x + 5.6, deckY + 0.045, -500], [x - 5.6, deckY + 0.045, -500],
-          [0, 1, 0], [[0, 0], [1, 0], [1, 44], [0, 44]], asphaltCol, [0.9, 0.9, 0.9, 0.9], { texId: 1, rough: 0.78 }
+          [0, 1, 0], [[0, 0], [1, 0], [1, 62], [0, 62]], asphaltCol, [0.9, 0.9, 0.9, 0.9], { texId: 1, rough: 0.78 }
         );
         for (let z = -480; z <= 480; z += 16) {
           flyoverRoadMesh.addBox(x - 0.24, deckY + 0.055, z, 0.14, 0.01, 14, [0.92, 0.74, 0.12], { rough: 0.5 });
@@ -886,10 +887,10 @@ window.CITY = (() => {
         concreteMesh.addBox(0, deckY + 0.48, z - wingW * 0.5 + 0.35, deckLen, 0.96, 0.58, [0.82, 0.83, 0.85], concMat);
         concreteMesh.addBox(0, deckY + 0.48, z + wingW * 0.5 - 0.35, deckLen, 0.96, 0.58, [0.82, 0.83, 0.85], concMat);
         concreteMesh.addBox(0, deckY + 0.24, z, deckLen, 0.48, 0.34, [0.76, 0.77, 0.79], concMat);
-        flyoverRoadMesh.addQuad(
+        asphaltMesh.addQuad(
           [-500, deckY + 0.045, z + 5.6], [500, deckY + 0.045, z + 5.6],
           [500, deckY + 0.045, z - 5.6], [-500, deckY + 0.045, z - 5.6],
-          [0, 1, 0], [[0, 0], [44, 0], [44, 1], [0, 1]], asphaltCol, [0.9, 0.9, 0.9, 0.9], { texId: 1, rough: 0.78 }
+          [0, 1, 0], [[1, 0], [1, 62], [0, 62], [0, 0]], asphaltCol, [0.9, 0.9, 0.9, 0.9], { texId: 1, rough: 0.78 }
         );
         for (let x = -480; x <= 480; x += 16) {
           flyoverRoadMesh.addBox(x, deckY + 0.055, z - 0.24, 14, 0.01, 0.14, [0.92, 0.74, 0.12], { rough: 0.5 });
@@ -984,6 +985,7 @@ window.CITY = (() => {
 
     return {
       roadBaseMesh: roadBaseMesh.build(gl),
+      asphaltMesh: asphaltMesh.build(gl),
       flyoverRoadMesh: flyoverRoadMesh.build(gl),
       concreteMesh: concreteMesh.build(gl),
       grassMaskTex,

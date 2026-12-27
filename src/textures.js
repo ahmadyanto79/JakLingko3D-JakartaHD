@@ -23,116 +23,144 @@ window.TEX = (() => {
     return s - Math.floor(s);
   }
 
-  // 1. Realistic Jakarta Glass & Concrete Curtain Wall Skyscraper Texture (512x512, repeatable)
+  // 1. High-Res 1024x1024 Jakarta Glass & Concrete Curtain Wall Skyscraper Texture
   function createSkyscraperTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
 
-    // Architectural precast spandrel concrete base
     ctx.fillStyle = '#333b44';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 4800; i++) {
+      ctx.fillStyle = hash(i, 17) > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(10,14,18,0.05)';
+      ctx.fillRect(hash(i, 18) * S, hash(i, 19) * S, 3, 3);
+    }
 
     const cols = 8, rows = 4;
-    const cw = 512 / cols, ch = 512 / rows;
+    const cw = S / cols, ch = S / rows;
     for (let r = 0; r < rows; r++) {
-      // Concrete floor spandrel band with subtle rain streaks
       const sy = r * ch;
       const spGrad = ctx.createLinearGradient(0, sy, 0, sy + ch * 0.28);
-      spGrad.addColorStop(0, '#4a535e');
-      spGrad.addColorStop(1, '#2b323a');
+      spGrad.addColorStop(0, '#545f6c');
+      spGrad.addColorStop(0.5, '#3b434e');
+      spGrad.addColorStop(1, '#262d35');
       ctx.fillStyle = spGrad;
-      ctx.fillRect(0, sy, 512, ch * 0.28);
+      ctx.fillRect(0, sy, S, ch * 0.28);
+
+      // Architectural spandrel drip-edge reveal & louver ribs
+      ctx.fillStyle = 'rgba(12, 16, 20, 0.45)';
+      ctx.fillRect(0, sy + ch * 0.26, S, 4);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(0, sy + 2, S, 2);
 
       for (let col = 0; col < cols; col++) {
-        const x = col * cw + 4;
-        const y = sy + ch * 0.28 + 3;
-        const w = cw - 8;
-        const h = ch * 0.72 - 6;
+        const x = col * cw + 8;
+        const y = sy + ch * 0.28 + 6;
+        const w = cw - 16;
+        const h = ch * 0.72 - 12;
 
-        // Dark anodized mullion recess shadow
-        ctx.fillStyle = '#11161c';
-        ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+        // Deep anodized aluminum frame & recessed sill shadow
+        ctx.fillStyle = '#0e1319';
+        ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
+        ctx.fillStyle = '#606d7c';
+        ctx.fillRect(x - 2, y + h, w + 4, 3);
 
-        // Realistic glass pane with sky gradient & interior room depth
+        // Realistic glass pane with sky gradient & interior office ceiling/blinds depth
         const rnd = hash(col + 3, r * 7 + 1);
         const gGrad = ctx.createLinearGradient(x, y, x, y + h);
         if (rnd > 0.62) {
-          // Warm interior office lighting visible behind tinted glass
-          gGrad.addColorStop(0, '#4c6578');
-          gGrad.addColorStop(0.45, '#596b6e');
+          gGrad.addColorStop(0, '#4f6d84');
+          gGrad.addColorStop(0.45, '#5a727a');
           gGrad.addColorStop(1, '#7a6c52');
         } else {
-          gGrad.addColorStop(0, '#2a4459');
-          gGrad.addColorStop(0.6, '#1c2f3f');
-          gGrad.addColorStop(1, '#121e28');
+          gGrad.addColorStop(0, '#2a4a66');
+          gGrad.addColorStop(0.55, '#1b3144');
+          gGrad.addColorStop(1, '#101d28');
         }
         ctx.fillStyle = gGrad;
         ctx.fillRect(x, y, w, h);
 
-        // Interior venetian blinds / ceiling light strip
+        // Diagonal specular reflection glint across double-pane glass
+        const glint = ctx.createLinearGradient(x, y, x + w, y + h * 0.7);
+        glint.addColorStop(0, 'rgba(190, 225, 255, 0.14)');
+        glint.addColorStop(0.45, 'rgba(190, 225, 255, 0.02)');
+        glint.addColorStop(1, 'rgba(0, 0, 0, 0.10)');
+        ctx.fillStyle = glint;
+        ctx.fillRect(x, y, w, h);
+
+        // Vertical transom mullion + ceiling fluorescent tube strip
+        ctx.fillStyle = 'rgba(15, 22, 30, 0.45)';
+        ctx.fillRect(x + w * 0.5 - 2, y, 4, h);
         if (rnd > 0.35) {
-          ctx.fillStyle = 'rgba(255, 240, 210, 0.14)';
-          ctx.fillRect(x + 3, y + 4, w - 6, 4);
+          ctx.fillStyle = 'rgba(255, 244, 214, 0.18)';
+          ctx.fillRect(x + 6, y + 7, w - 12, 6);
         }
-        ctx.fillStyle = 'rgba(18, 28, 38, 0.32)';
+        ctx.fillStyle = 'rgba(16, 26, 36, 0.34)';
         const blindH = Math.floor(rnd * h * 0.45);
-        for (let by = 0; by < blindH; by += 5) {
-          ctx.fillRect(x, y + by, w, 2);
+        for (let by = 0; by < blindH; by += 7) {
+          ctx.fillRect(x, y + by, w, 3);
         }
       }
     }
-    // Subtle vertical rain-weathering noise
-    for (let i = 0; i < 600; i++) {
-      const rx = hash(i, 9) * 512;
-      const ry = hash(i, 21) * 512;
-      ctx.fillStyle = `rgba(15, 20, 25, ${0.04 + hash(i, 4) * 0.08})`;
-      ctx.fillRect(rx, ry, 2, 14 + hash(i, 7) * 32);
+    for (let i = 0; i < 1200; i++) {
+      const rx = hash(i, 9) * S;
+      const ry = hash(i, 21) * S;
+      ctx.fillStyle = `rgba(15, 20, 25, ${0.03 + hash(i, 4) * 0.07})`;
+      ctx.fillRect(rx, ry, 2, 16 + hash(i, 7) * 44);
     }
     return createGLTex(gl, c, true);
   }
 
-  // 2. Realistic Indonesian Stucco Plaster + Natural Batu Alam + Tropical Weathering (512x512)
+  // 2. High-Res 1024x1024 Indonesian Stucco Plaster + Architectural Reveals + Weathering
   function createWallPlasterTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#ddd8ce';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, S, S);
 
-    // Fine cement stucco grain & blotchy tropical humidity patina
-    for (let i = 0; i < 3200; i++) {
-      const x = hash(i, 1) * 512;
-      const y = hash(i, 2) * 512;
-      const s = 2 + hash(i, 3) * 14;
+    // Multi-scale mineral stucco grain & subtle blotchy patina
+    for (let i = 0; i < 9500; i++) {
+      const x = hash(i, 1) * S;
+      const y = hash(i, 2) * S;
+      const s = 2 + hash(i, 3) * 18;
       const dark = hash(i, 4) > 0.5;
-      ctx.fillStyle = dark ? 'rgba(60, 54, 46, 0.045)' : 'rgba(255, 252, 245, 0.05)';
+      ctx.fillStyle = dark ? 'rgba(54, 48, 40, 0.045)' : 'rgba(255, 252, 245, 0.05)';
       ctx.fillRect(x, y, s, s);
     }
-    // Subtle horizontal concrete form joints
-    ctx.fillStyle = 'rgba(40, 38, 34, 0.14)';
-    for (let y = 128; y < 512; y += 128) {
-      ctx.fillRect(0, y, 512, 2);
+    // Fine plaster hairline micro-cracks & concrete form joints
+    ctx.fillStyle = 'rgba(34, 32, 28, 0.22)';
+    for (let y = 256; y < S; y += 256) {
+      ctx.fillRect(0, y, S, 3);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(0, y + 3, S, 2);
+      ctx.fillStyle = 'rgba(34, 32, 28, 0.22)';
     }
-    // Damp weathering gradient near bottom/eaves
-    const damp = ctx.createLinearGradient(0, 360, 0, 512);
+    ctx.fillStyle = 'rgba(42, 38, 34, 0.10)';
+    for (let x = 256; x < S; x += 256) {
+      ctx.fillRect(x, 0, 2, S);
+    }
+    const damp = ctx.createLinearGradient(0, 720, 0, S);
     damp.addColorStop(0, 'rgba(38, 42, 32, 0)');
-    damp.addColorStop(1, 'rgba(32, 36, 26, 0.34)');
+    damp.addColorStop(1, 'rgba(30, 34, 24, 0.36)');
     ctx.fillStyle = damp;
-    ctx.fillRect(0, 360, 512, 152);
+    ctx.fillRect(0, 720, S, S - 720);
     return createGLTex(gl, c, true);
   }
 
-  // 3. Realistic Terracotta Clay Genteng Roof Tiles (512x512, repeatable)
+  // 3. High-Res 1024x1024 Terracotta Clay Genteng Roof Tiles
   function createGentengTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#4a1c0e';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, S, S);
 
     const cols = 12, rows = 10;
-    const tw = 512 / cols, th = 512 / rows;
+    const tw = S / cols, th = S / rows;
     for (let r = 0; r < rows; r++) {
       for (let col = 0; col < cols; col++) {
         const x = col * tw;
@@ -142,37 +170,38 @@ window.TEX = (() => {
         const cg = Math.floor(58 + v * 28);
         const cb = Math.floor(30 + v * 16);
         const grad = ctx.createLinearGradient(x, y, x + tw, y);
-        grad.addColorStop(0, `rgb(${cr - 38},${cg - 20},${cb - 12})`);
-        grad.addColorStop(0.35, `rgb(${cr + 16},${cg + 10},${cb + 6})`);
+        grad.addColorStop(0, `rgb(${cr - 40},${cg - 22},${cb - 12})`);
+        grad.addColorStop(0.35, `rgb(${cr + 18},${cg + 12},${cb + 8})`);
         grad.addColorStop(0.75, `rgb(${cr},${cg},${cb})`);
-        grad.addColorStop(1, `rgb(${cr - 45},${cg - 24},${cb - 14})`);
+        grad.addColorStop(1, `rgb(${cr - 46},${cg - 24},${cb - 14})`);
         ctx.fillStyle = grad;
-        ctx.fillRect(x + 1, y + 2, tw - 2, th - 4);
+        ctx.fillRect(x + 2, y + 3, tw - 4, th - 6);
 
-        // Dark shadow lip beneath overlapping tile row!
-        ctx.fillStyle = 'rgba(18, 8, 4, 0.55)';
-        ctx.fillRect(x, y + th - 5, tw, 5);
+        ctx.fillStyle = 'rgba(16, 7, 3, 0.58)';
+        ctx.fillRect(x, y + th - 8, tw, 8);
+        ctx.fillStyle = 'rgba(255, 220, 190, 0.10)';
+        ctx.fillRect(x + 4, y + 4, tw * 0.35, 3);
 
-        // Occasional weathered moss speck
         if (v > 0.78) {
-          ctx.fillStyle = 'rgba(42, 58, 28, 0.32)';
-          ctx.fillRect(x + 4, y + 6, tw * 0.4, th * 0.35);
+          ctx.fillStyle = 'rgba(42, 58, 28, 0.34)';
+          ctx.fillRect(x + 8, y + 12, tw * 0.4, th * 0.35);
         }
       }
     }
     return createGLTex(gl, c, true);
   }
 
-  // 4. Realistic Jakarta Sidewalk Conblock Paving (512x512, repeatable)
+  // 4. High-Res 1024x1024 Jakarta Sidewalk Conblock Paving
   function createSidewalkTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#3d3c39'; // dark mortar gaps
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#363532';
+    ctx.fillRect(0, 0, S, S);
 
     const cols = 8, rows = 16;
-    const pw = 512 / cols, ph = 512 / rows;
+    const pw = S / cols, ph = S / rows;
     for (let r = 0; r < rows; r++) {
       const offset = (r % 2) * (pw * 0.5);
       for (let col = -1; col <= cols; col++) {
@@ -182,16 +211,16 @@ window.TEX = (() => {
         const shade = Math.floor(118 + v * 36);
         const warm = Math.floor(v * 10);
         ctx.fillStyle = `rgb(${shade + warm}, ${shade + 2}, ${shade - 4})`;
-        ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
-        // Subtle inner bevel highlight
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(x + 2, y + 2, pw - 4, 2);
+        ctx.fillRect(x + 3, y + 3, pw - 6, ph - 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(x + 3, y + 3, pw - 6, 3);
+        ctx.fillStyle = 'rgba(18,16,14,0.18)';
+        ctx.fillRect(x + 3, y + ph - 6, pw - 6, 3);
       }
     }
-    // Dirt & weathered foot-wear specks
-    for (let i = 0; i < 900; i++) {
-      ctx.fillStyle = `rgba(30, 28, 24, ${0.06 + hash(i, 12) * 0.1})`;
-      ctx.fillRect(hash(i, 3) * 512, hash(i, 5) * 512, 4 + hash(i, 8) * 10, 4 + hash(i, 9) * 10);
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = `rgba(30, 28, 24, ${0.05 + hash(i, 12) * 0.09})`;
+      ctx.fillRect(hash(i, 3) * S, hash(i, 5) * S, 4 + hash(i, 8) * 14, 4 + hash(i, 9) * 14);
     }
     return createGLTex(gl, c, true);
   }
@@ -204,7 +233,6 @@ window.TEX = (() => {
     ctx.fillStyle = '#142b12';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Paint hundreds of overlapping organic leaves with dark inner depth & sunlit outer tips
     for (let i = 0; i < 1400; i++) {
       const lx = hash(i, 1) * 512;
       const ly = hash(i, 2) * 512;
@@ -239,38 +267,43 @@ window.TEX = (() => {
       const v = hash(p, 5);
       ctx.fillStyle = `rgb(${Math.floor(84 + v * 32)}, ${Math.floor(52 + v * 20)}, ${Math.floor(28 + v * 14)})`;
       ctx.fillRect(0, py + 2, 512, 60);
-      // Wood grain fibers
       for (let g = 0; g < 18; g++) {
         ctx.fillStyle = `rgba(32, 16, 6, ${0.08 + hash(p * 20 + g, 7) * 0.14})`;
         ctx.fillRect(0, py + 4 + g * 3.1, 512, 1.5);
       }
-      // Plank crevice shadow
       ctx.fillStyle = 'rgba(18, 9, 4, 0.72)';
       ctx.fillRect(0, py, 512, 3);
     }
     return createGLTex(gl, c, true);
   }
 
-  // 7. Realistic Natural Stone (Batu Alam) for House Pillars & Pagar (512x512)
+  // 7. High-Res 1024x1024 Natural Stone (Batu Alam) for House Pillars & Pagar
   function createStoneTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#2c2c2a';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#282826';
+    ctx.fillRect(0, 0, S, S);
 
-    const rows = 10;
-    const rh = 512 / rows;
+    const rows = 12;
+    const rh = S / rows;
     for (let r = 0; r < rows; r++) {
-      let x = -(hash(r, 1) * 40);
-      while (x < 512) {
-        const w = 52 + hash(x, r) * 68;
+      let x = -(hash(r, 1) * 70);
+      while (x < S) {
+        const w = 96 + hash(x, r) * 124;
         const v = hash(x + r, r * 11);
-        const s = Math.floor(68 + v * 46);
+        const s = Math.floor(68 + v * 48);
         ctx.fillStyle = `rgb(${s + 4}, ${s + 2}, ${s - 2})`;
-        ctx.fillRect(x + 2, r * rh + 2, w - 4, rh - 4);
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.fillRect(x + 2, r * rh + 2, w - 4, 2);
+        ctx.fillRect(x + 3, r * rh + 3, w - 6, rh - 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.09)';
+        ctx.fillRect(x + 3, r * rh + 3, w - 6, 3);
+        ctx.fillStyle = 'rgba(14,14,12,0.22)';
+        ctx.fillRect(x + 3, (r + 1) * rh - 6, w - 6, 3);
+        for (let k = 0; k < 28; k++) {
+          ctx.fillStyle = hash(k, x + r) > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
+          ctx.fillRect(x + 6 + hash(k, 3) * (w - 14), r * rh + 6 + hash(k, 5) * (rh - 14), 5, 4);
+        }
         x += w;
       }
     }
@@ -752,49 +785,110 @@ window.TEX = (() => {
     return createGLTex(gl, c, false);
   }
 
-  // 12. Weathered Precast Concrete Viaduct / Flyover Texture (512x512, repeatable)
+  // 12. High-Res 1024x1024 Weathered Precast Concrete Viaduct / Flyover Texture
   function createConcreteTex(gl) {
+    const S = 1024;
     const c = document.createElement('canvas');
-    c.width = 512; c.height = 512;
+    c.width = S; c.height = S;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#a3a6aa';
-    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillRect(0, 0, S, S);
 
-    // Subtle aggregate & weathering patches
-    for (let i = 0; i < 4200; i++) {
+    for (let i = 0; i < 12000; i++) {
       const dark = hash(i, 71) > 0.45;
       ctx.fillStyle = dark ? 'rgba(55,58,64,0.12)' : 'rgba(235,238,242,0.10)';
-      ctx.fillRect(hash(i, 72) * 512, hash(i, 73) * 512, 2 + hash(i, 74) * 5, 2 + hash(i, 75) * 4);
+      ctx.fillRect(hash(i, 72) * S, hash(i, 73) * S, 2 + hash(i, 74) * 6, 2 + hash(i, 75) * 5);
     }
 
-    // Cast segmental concrete seams + tie-rod anchor pockets
-    ctx.strokeStyle = 'rgba(42,46,52,0.34)';
-    ctx.lineWidth = 3;
-    for (let y = 0; y < 512; y += 128) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(38,42,48,0.38)';
+    ctx.lineWidth = 4;
+    for (let y = 0; y < S; y += 256) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
     }
-    for (let x = 0; x < 512; x += 256) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
+    for (let x = 0; x < S; x += 512) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(40,44,50,0.42)';
-    for (let y = 32; y < 512; y += 64) {
-      for (let x = 64; x < 512; x += 128) {
-        ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(36,40,46,0.46)';
+    for (let y = 64; y < S; y += 128) {
+      for (let x = 128; x < S; x += 256) {
+        ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // Tropical rain drip stains down vertical faces
-    for (let x = 18; x < 512; x += 38) {
-      const g = ctx.createLinearGradient(x, 0, x, 190);
-      g.addColorStop(0, 'rgba(32,36,42,0.18)');
-      g.addColorStop(1, 'rgba(32,36,42,0)');
+    for (let x = 32; x < S; x += 68) {
+      const g = ctx.createLinearGradient(x, 0, x, 360);
+      g.addColorStop(0, 'rgba(28,32,38,0.20)');
+      g.addColorStop(1, 'rgba(28,32,38,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(x, 0, 6 + hash(x, 79) * 10, 190);
+      ctx.fillRect(x, 0, 10 + hash(x, 79) * 18, 360);
     }
     return createGLTex(gl, c, true);
   }
 
-  // 13. Lush Multi-Tone Indonesian Park Grass Texture (512x512, repeatable)
+  // 13. High-Res 1024x1024 Jakarta Asphalt Road Texture (Fine Granite Aggregate, Tire Wear Tracks & Bitumen Seams)
+  function createAsphaltTex(gl) {
+    const S = 1024;
+    const c = document.createElement('canvas');
+    c.width = S; c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#9e9f9d'; // White/neutral base multiplier so shader albedo tones cleanly!
+    ctx.fillRect(0, 0, S, S);
+
+    // Subtle tire-polished wheel wear tracks per traffic lane (`u ~ 0.14..0.38` & `0.62..0.86`)
+    const drawWearBand = (cx, bw) => {
+      const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
+      g.addColorStop(0, 'rgba(40,42,46,0)');
+      g.addColorStop(0.5, 'rgba(44,46,52,0.24)');
+      g.addColorStop(1, 'rgba(40,42,46,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - bw, 0, bw * 2, S);
+    };
+    drawWearBand(S * 0.20, 48);
+    drawWearBand(S * 0.34, 48);
+    drawWearBand(S * 0.66, 48);
+    drawWearBand(S * 0.80, 48);
+
+    // Fine multi-scale basalt & quartz asphalt stone aggregate
+    for (let i = 0; i < 24000; i++) {
+      const ax = hash(i, 91) * S;
+      const ay = hash(i, 92) * S;
+      const sz = 1.4 + hash(i, 93) * 2.8;
+      const tone = hash(i, 94);
+      ctx.fillStyle = tone > 0.72 ? 'rgba(235,238,242,0.22)' : (tone > 0.34 ? 'rgba(65,68,74,0.24)' : 'rgba(28,30,34,0.28)');
+      ctx.fillRect(ax, ay, sz, sz);
+    }
+
+    // Center paving machine seam & subtle bitumen crack repairs
+    ctx.fillStyle = 'rgba(26,28,32,0.34)';
+    ctx.fillRect(S * 0.5 - 2, 0, 4, S);
+    ctx.strokeStyle = 'rgba(22,24,28,0.42)';
+    ctx.lineWidth = 2.2;
+    for (let k = 0; k < 14; k++) {
+      let cx = hash(k, 101) * S;
+      let cy = hash(k, 102) * S;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        cx += (hash(k * 9 + s, 103) - 0.5) * 44;
+        cy += 22 + hash(k * 9 + s, 104) * 34;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+    // Roadside gutter grit along outer road shoulders (`x < 28` & `x > S - 28`)
+    const curbL = ctx.createLinearGradient(0, 0, 34, 0);
+    curbL.addColorStop(0, 'rgba(54,48,40,0.36)');
+    curbL.addColorStop(1, 'rgba(54,48,40,0)');
+    ctx.fillStyle = curbL; ctx.fillRect(0, 0, 34, S);
+    const curbR = ctx.createLinearGradient(S - 34, 0, S, 0);
+    curbR.addColorStop(0, 'rgba(54,48,40,0)');
+    curbR.addColorStop(1, 'rgba(54,48,40,0.36)');
+    ctx.fillStyle = curbR; ctx.fillRect(S - 34, 0, 34, S);
+
+    return createGLTex(gl, c, true);
+  }
+
+  // 14. Lush Multi-Tone Indonesian Park Grass Texture (512x512, repeatable)
   function createGrassTex(gl) {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
@@ -810,7 +904,7 @@ window.TEX = (() => {
     return createGLTex(gl, c, true);
   }
 
-  // 14. Indonesian Vehicle License Plate Atlas (512x512: 4 crisp authentic plates for AI Traffic & Motors)
+  // 15. Indonesian Vehicle License Plate Atlas (512x512: 4 crisp authentic plates for AI Traffic & Motors)
   function createAIPlateTex(gl) {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
@@ -849,7 +943,7 @@ window.TEX = (() => {
 
   return {
     createSkyscraperTex, createWallPlasterTex, createGentengTex, createSidewalkTex,
-    createFoliageTex, createWoodTex, createStoneTex, createConcreteTex, createGrassTex,
+    createFoliageTex, createWoodTex, createStoneTex, createConcreteTex, createAsphaltTex, createGrassTex,
     createAngkotLivery, createLedBoard, updateLedBoard,
     createWarungBannerTex, createPlateTex, createAIPlateTex, createContactShadowTex,
     createFaceTex, createClothAtlasTex

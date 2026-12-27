@@ -27,6 +27,7 @@ window.GAME = (() => {
       wall: window.TEX.createWallPlasterTex(gl),
       stone: window.TEX.createStoneTex(gl),
       concrete: window.TEX.createConcreteTex(gl),
+      asphalt: window.TEX.createAsphaltTex(gl),
       genteng: window.TEX.createGentengTex(gl),
       sidewalk: window.TEX.createSidewalkTex(gl),
       wood: window.TEX.createWoodTex(gl),
@@ -157,34 +158,38 @@ window.GAME = (() => {
       }
     }
 
-    // === POPULATE REALISTIC JAKARTA PEDESTRIANS ("PADATI WARGA") ===
+    // === POPULATE REALISTIC JAKARTA SIDEWALK PEDESTRIANS ("PEJALAN KAKI DI TROTOAR") ===
     const crowdWarga = [];
     function initWargaCrowd() {
       crowdWarga.length = 0;
       const loops = city.sidewalkLoops;
-      for (let i = 0; i < 48; i++) {
+      for (let i = 0; i < 160; i++) {
         const lp = loops[i % loops.length];
-        const edgeSide = i % 4;
-        const t = ((i * 37) % 100) / 100;
-        let wx = lp.x0, wz = lp.z0;
-        if (edgeSide === 0) { wx = lerp(lp.x0, lp.x1, t); wz = lp.z0; }
-        else if (edgeSide === 1) { wx = lp.x1; wz = lerp(lp.z0, lp.z1, t); }
-        else if (edgeSide === 2) { wx = lerp(lp.x1, lp.x0, t); wz = lp.z1; }
-        else { wx = lp.x0; wz = lerp(lp.z1, lp.z0, t); }
+        const edgeSide = (i + Math.floor(i / loops.length)) % 4;
+        const inOff = (i % 3) * 0.58; // 3 natural opposing walking lanes safely inside 3.8m trotoar!
+        const x0 = lp.x0 + inOff, x1 = lp.x1 - inOff;
+        const z0 = lp.z0 + inOff, z1 = lp.z1 - inOff;
+        const t = ((i * 29 + 13) % 100) / 100;
+        let wx = x0, wz = z0;
+        if (edgeSide === 0) { wx = lerp(x0, x1, t); wz = z0; }
+        else if (edgeSide === 1) { wx = x1; wz = lerp(z0, z1, t); }
+        else if (edgeSide === 2) { wx = lerp(x1, x0, t); wz = z1; }
+        else { wx = x0; wz = lerp(z1, z0, t); }
         crowdWarga.push({
           kind: 'walk',
           loop: lp,
+          inOff,
           edgeSide,
           dirSign: (i % 2 === 0) ? 1 : -1,
           x: wx, y: 0.16, z: wz,
           yaw: 0,
-          speed: 1.15 + (i % 5) * 0.12,
+          speed: 1.08 + (i % 6) * 0.11,
           phase: (i * 1.7) % 6.28,
           ...makeAppearance(i * 7 + 3)
         });
       }
       const pkl = city.pklSpots;
-      for (let i = 0; i < Math.min(24, pkl.length); i++) {
+      for (let i = 0; i < Math.min(40, pkl.length * 2); i++) {
         const sp = pkl[(i * 7) % pkl.length];
         const ox = sp.dirX !== 0 ? sp.dirX * (i % 2 === 0 ? 1.45 : -1.1) : ((i % 3) - 1) * 0.9;
         const oz = sp.dirZ !== 0 ? sp.dirZ * (i % 2 === 0 ? 1.45 : -1.1) : ((i % 3) - 1) * 0.9;
@@ -1384,27 +1389,30 @@ window.GAME = (() => {
         }
         if (w.kind !== 'walk') continue;
         const lp = w.loop;
+        const off = w.inOff || 0;
+        const x0 = lp.x0 + off, x1 = lp.x1 - off;
+        const z0 = lp.z0 + off, z1 = lp.z1 - off;
         const step = w.speed * dt * w.dirSign;
         if (w.edgeSide === 0) {
-          w.x += step;
+          w.x += step; w.z = z0;
           w.yaw = w.dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-          if (w.x > lp.x1) { w.x = lp.x1; w.edgeSide = 1; }
-          else if (w.x < lp.x0) { w.x = lp.x0; w.edgeSide = 3; }
+          if (w.x > x1) { w.x = x1; w.edgeSide = 1; }
+          else if (w.x < x0) { w.x = x0; w.edgeSide = 3; }
         } else if (w.edgeSide === 1) {
-          w.z += step;
+          w.z += step; w.x = x1;
           w.yaw = w.dirSign > 0 ? 0 : Math.PI;
-          if (w.z > lp.z1) { w.z = lp.z1; w.edgeSide = 2; }
-          else if (w.z < lp.z0) { w.z = lp.z0; w.edgeSide = 0; }
+          if (w.z > z1) { w.z = z1; w.edgeSide = 2; }
+          else if (w.z < z0) { w.z = z0; w.edgeSide = 0; }
         } else if (w.edgeSide === 2) {
-          w.x -= step;
+          w.x -= step; w.z = z1;
           w.yaw = w.dirSign > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-          if (w.x < lp.x0) { w.x = lp.x0; w.edgeSide = 3; }
-          else if (w.x > lp.x1) { w.x = lp.x1; w.edgeSide = 1; }
+          if (w.x < x0) { w.x = x0; w.edgeSide = 3; }
+          else if (w.x > x1) { w.x = x1; w.edgeSide = 1; }
         } else {
-          w.z -= step;
+          w.z -= step; w.x = x0;
           w.yaw = w.dirSign > 0 ? Math.PI : 0;
-          if (w.z < lp.z0) { w.z = lp.z0; w.edgeSide = 0; }
-          else if (w.z > lp.z1) { w.z = lp.z1; w.edgeSide = 2; }
+          if (w.z < z0) { w.z = z0; w.edgeSide = 0; }
+          else if (w.z > z1) { w.z = z1; w.edgeSide = 2; }
         }
       }
 
@@ -1736,8 +1744,9 @@ window.GAME = (() => {
       const trans = [];
       const shadowCasters = [];
 
-      // 1. Base Roads, Textured Concrete Flyovers & Spatially Culled City Block Chunks
+      // 1. Base Roads, High-Res Textured Asphalt, Concrete Flyovers & Spatially Culled City Block Chunks
       opaque.push({ mesh: city.roadBaseMesh, model: null, tex: null });
+      if (city.asphaltMesh) opaque.push({ mesh: city.asphaltMesh, model: null, tex: cityTex.asphalt });
       if (city.concreteMesh) {
         opaque.push({ mesh: city.concreteMesh, model: null, tex: cityTex.concrete });
         shadowCasters.push({ mesh: city.concreteMesh, model: null });
@@ -1926,29 +1935,29 @@ window.GAME = (() => {
         }
       }
 
-      // 4. Live Jakarta Pedestrian Crowd ("PADATI WARGA" + Alighting Strollers)
+      // 4. Live Jakarta Sidewalk Pedestrian Crowd ("PEJALAN KAKI DI TROTOAR" + Alighting Strollers)
       for (let i = 0; i < crowdWarga.length; i++) {
         const w = crowdWarga[i];
         const d = Math.hypot(w.x - camPos[0], w.z - camPos[2]);
-        if (d > 105) continue;
+        if (d > 125) continue;
         charLib.renderHuman(opaque, shadowCasters, {
           ...w,
           walkAmp: w.kind === 'walk' ? 0.95 : 0.0,
           walkPhase: w.phase,
-          castShadow: d < 36,
-          simpleLOD: d > 48
+          castShadow: d < 48,
+          simpleLOD: d > 58
         });
       }
       for (let i = 0; i < leavingWarga.length; i++) {
         const lw = leavingWarga[i];
         const d = Math.hypot(lw.x - camPos[0], lw.z - camPos[2]);
-        if (d > 105) continue;
+        if (d > 125) continue;
         charLib.renderHuman(opaque, shadowCasters, {
           ...lw,
           walkAmp: 0.95,
           walkPhase: lw.phase,
-          castShadow: d < 36,
-          simpleLOD: d > 48
+          castShadow: d < 48,
+          simpleLOD: d > 58
         });
       }
 
@@ -1969,7 +1978,7 @@ window.GAME = (() => {
         const mT = mat4FromTRS(new Float32Array(16), tv.x, tv.deckY, tv.z, 0, tv.yaw, 0);
         const mesh = trafficMeshes[tv.type];
         opaque.push({ mesh, model: mT, isVehicle: true, tint: tv.paint });
-        if (dCam < 130) shadowCasters.push({ mesh, model: mT });
+        if (dCam < 145) shadowCasters.push({ mesh, model: mT });
 
         if (dCam < 170) {
           const pMesh = getPlateMeshForType(tv.type, tv.isMotor);
@@ -2043,6 +2052,7 @@ window.GAME = (() => {
       suspOffset: car.suspOffset,
       camMode,
       trafficCount: traffic.length,
+      crowdCount: crowdWarga.length,
       elevatedTrafficCount: traffic.filter(v => v.elevated).length,
       particlesCount: exhaustParticles.length,
       carX: car.x,
