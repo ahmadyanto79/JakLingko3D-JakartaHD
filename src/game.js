@@ -3,7 +3,7 @@ window.GAME = (() => {
   const { clamp, lerp, mat4FromTRS } = window.M3D;
   const { buildJakartaWorld, buildRouteStops, buildReturnRouteStops, getGroundHeight, isRoadCongested, GRID } = window.CITY;
   const { buildAngkotMeshes, disposeAngkotMeshes, buildTrafficMeshes } = window.ANGKOT;
-  const { buildCharacterLibrary, SKIN_TONES, OUTFIT_PRESETS } = window.CHARACTERS;
+  const { buildCharacterLibrary, SKIN_TONES, OUTFIT_PRESETS, UMBRELLA_COLORS } = window.CHARACTERS;
 
   function startApp() {
     const canvas = document.getElementById('glcanvas');
@@ -37,12 +37,11 @@ window.GAME = (() => {
     const trafficMeshes = buildTrafficMeshes(gl);
     const charLib = buildCharacterLibrary(gl);
 
-    // Exhaust Smoke & PKL Steam Mesh
+    // Exhaust Smoke & Wet Tire Mist Mesh
     const puffMb = new window.MESHES.MeshBuilder();
     puffMb.addBox(0, 0, 0, 0.34, 0.34, 0.34, [0.82, 0.84, 0.86], { matType: 7, bumpScale: 0.44 });
     const puffMesh = puffMb.build(gl);
 
-    // Seat Anchors inside Angkot Cabin (all 9 sit cleanly on upholstered benches!)
     const SEAT_SLOTS = [
       { x: -0.48, y: 0.65, z:  0.42, rot:  Math.PI * 0.5 },
       { x: -0.48, y: 0.65, z: -0.10, rot:  Math.PI * 0.5 },
@@ -62,7 +61,8 @@ window.GAME = (() => {
     ];
 
     function makeAppearance(seed) {
-      const preset = OUTFIT_PRESETS[Math.abs(seed) % OUTFIT_PRESETS.length];
+      const idx = Math.abs(seed);
+      const preset = OUTFIT_PRESETS[idx % OUTFIT_PRESETS.length];
       const skinCol = SKIN_TONES[Math.abs(seed * 5 + 1) % SKIN_TONES.length];
       return {
         outfitType: preset.outfitType,
@@ -71,8 +71,14 @@ window.GAME = (() => {
         pantsCol: preset.pants,
         hairCol: preset.hair,
         skinCol,
-        hasBag: (Math.abs(seed) % 3) === 0,
-        scale: 0.94 + ((Math.abs(seed) * 17) % 12) * 0.01
+        hasBag: (idx % 3) === 0,
+        scale: 0.94 + ((idx * 17) % 12) * 0.01,
+        umbColor: UMBRELLA_COLORS[idx % UMBRELLA_COLORS.length],
+        umbDelay: 0.4 + ((idx * 19) % 36) * 0.1,
+        umbEquip: 0,
+        umbRaise: 0,
+        umbOpen: 0,
+        umbReact: 0
       };
     }
 
@@ -98,12 +104,12 @@ window.GAME = (() => {
       money: 0,
       tripsCompleted: 0,
       passengersCarried: 0,
-      onboard: [] // { name, destIdx, seatIdx, ...appearance }
+      onboard: []
     };
 
-    let stopWaiters = [];   // Per stop: array of waiting passengers w/ exact sidewalk wait coords
-    let transfers = [];     // Active walking boarding/alighting passengers (NO TELEPORT!)
-    let leavingWarga = [];  // Passengers who alighted and walk away naturally down the sidewalk
+    let stopWaiters = [];
+    let transfers = [];
+    let leavingWarga = [];
     let transferCD = 0;
     let stopFinishDelay = 0;
 
@@ -115,22 +121,47 @@ window.GAME = (() => {
     let orbitPitch = 0.24;
     let orbitDist = 7.4;
 
-    // Environment
-    let timeIdx = 0;
+    // Automatic Time-of-Day (Pagi -> Siang -> Sore -> Malam) & Rain/Wetness Cycle
+    let clockHour = 7.35;       // Begins at crisp 07:21 Pagi Jakarta
+    let autoTime = true;
+    let weatherMode = 'auto';   // 'auto' | 'dry' | 'rain'
+    let isRaining = false;
+    let rainPhaseTimer = 26.0;  // 26s sunny morning first, then tropical rain kicks in automatically!
+    let rainLevel = 0.0;
+    let wetness = 0.0;
+    let wiperPhase = 0.0;
+    let wiperAngle = 1.42;      // Horizontal parked rest along bottom windshield frame
+    let lastAutoLights = false;
     let qualitySSAO = true;
     let exhaustParticles = [];
     let exhaustSpawnT = 0;
+    let spraySpawnT = 0;
     let blinkTimer = 0;
     let blinkOn = false;
     let toastTimer = 0;
     let trafficHornCD = 0;
+
+    function updateUmbrella(p, dt, wantOpen, speedMult = 1.0) {
+      if (wantOpen) {
+        p.umbReact = Math.min(p.umbDelay + 1.0, (p.umbReact || 0) + dt * speedMult);
+        if (p.umbReact < p.umbDelay) return;
+        if (p.umbEquip < 1.0) p.umbEquip = Math.min(1.0, p.umbEquip + dt * 2.1 * speedMult);
+        else if (p.umbRaise < 1.0) p.umbRaise = Math.min(1.0, p.umbRaise + dt * 1.55 * speedMult);
+        else if (p.umbOpen < 1.0) p.umbOpen = Math.min(1.0, p.umbOpen + dt * 1.75 * speedMult);
+      } else {
+        p.umbReact = Math.max(0.0, (p.umbReact || 0) - dt * speedMult);
+        if (p.umbReact > p.umbDelay * 0.55 && speedMult < 1.5) return;
+        if (p.umbOpen > 0.0) p.umbOpen = Math.max(0.0, p.umbOpen - dt * 1.75 * speedMult);
+        else if (p.umbRaise > 0.0) p.umbRaise = Math.max(0.0, p.umbRaise - dt * 1.55 * speedMult);
+        else if (p.umbEquip > 0.0) p.umbEquip = Math.max(0.0, p.umbEquip - dt * 2.1 * speedMult);
+      }
+    }
 
     // === POPULATE REALISTIC JAKARTA PEDESTRIANS ("PADATI WARGA") ===
     const crowdWarga = [];
     function initWargaCrowd() {
       crowdWarga.length = 0;
       const loops = city.sidewalkLoops;
-      // 48 Walking Citizens across all city block sidewalks
       for (let i = 0; i < 48; i++) {
         const lp = loops[i % loops.length];
         const edgeSide = i % 4;
@@ -152,7 +183,6 @@ window.GAME = (() => {
           ...makeAppearance(i * 7 + 3)
         });
       }
-      // 24 Standing/Browsing PKL Diners & Vendors right next to Warung/Gerobak!
       const pkl = city.pklSpots;
       for (let i = 0; i < Math.min(24, pkl.length); i++) {
         const sp = pkl[(i * 7) % pkl.length];
@@ -367,16 +397,38 @@ window.GAME = (() => {
       window.AUDIO.playDoorSlide(car.doorOpen);
     }
 
+    function formatClock(h) {
+      const h24 = ((h % 24) + 24) % 24;
+      const hh = Math.floor(h24);
+      const mm = Math.floor((h24 - hh) * 60);
+      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    }
+
     function cycleTime() {
-      timeIdx = (timeIdx + 1) % renderer.TIME_PRESETS.length;
-      const name = renderer.TIME_PRESETS[timeIdx].name;
-      if (timeIdx === 3) car.headlights = true;
-      document.getElementById('btnTime').textContent = `☀ ${name}`;
-      showToast(`Waktu Jakarta: ${name}`);
+      const h24 = ((clockHour % 24) + 24) % 24;
+      let target = 7.25;
+      if (h24 >= 5.0 && h24 < 10.0) target = 12.25;
+      else if (h24 >= 10.0 && h24 < 15.0) target = 16.5;
+      else if (h24 >= 15.0 && h24 < 18.5) target = 20.5;
+      else target = 7.25;
+      clockHour = target;
+      const name = renderer.getPeriodName(clockHour);
+      showToast(`Waktu Jakarta: ${name} (${formatClock(clockHour)})`);
+    }
+
+    function toggleWeatherMode() {
+      if (weatherMode === 'auto') weatherMode = 'rain';
+      else if (weatherMode === 'rain') weatherMode = 'dry';
+      else weatherMode = 'auto';
+      const selW = document.getElementById('selWeather');
+      if (selW) selW.value = weatherMode;
+      if (weatherMode === 'rain') { isRaining = true; showToast('Cuaca: Hujan Deras'); }
+      else if (weatherMode === 'dry') { isRaining = false; showToast('Cuaca: Cerah Kering'); }
+      else { showToast('Cuaca: Otomatis (Hujan & Cerah)'); }
     }
 
     function updateCamLabel() {
-      const names = ['Chase Dekat', 'Showcase HD', 'Kokpit Sopir', 'Orbit Bebas'];
+      const names = ['Chase', 'Showcase', 'Kokpit', 'Orbit'];
       document.getElementById('btnCam').textContent = `📷 ${names[camMode]}`;
     }
 
@@ -389,34 +441,46 @@ window.GAME = (() => {
 
     const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
 
+    function getViewportSize() {
+      const vv = window.visualViewport;
+      return {
+        w: Math.max(320, Math.round(vv ? vv.width : window.innerWidth)),
+        h: Math.max(240, Math.round(vv ? vv.height : window.innerHeight))
+      };
+    }
+
     function checkOrientationGuard() {
       const rp = document.getElementById('rotatePrompt');
       if (!rp) return;
-      const isPortraitMobile = isTouchDevice && window.innerHeight > window.innerWidth;
+      const vp = getViewportSize();
+      const isPortraitMobile = isTouchDevice && vp.h > vp.w;
       rp.classList.toggle('show', isPortraitMobile);
     }
 
     async function lockLandscapeMode() {
       try {
         if (isTouchDevice && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-          await document.documentElement.requestFullscreen().catch(() => {});
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
         }
         if (screen.orientation && screen.orientation.lock) {
           await screen.orientation.lock('landscape').catch(() => {});
         }
       } catch (_) {}
-      checkOrientationGuard();
+      setTimeout(onResize, 80);
     }
 
     function onResize() {
+      const vp = getViewportSize();
       const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
-      canvas.width = Math.floor(window.innerWidth * dpr);
-      canvas.height = Math.floor(window.innerHeight * dpr);
+      canvas.width = Math.floor(vp.w * dpr);
+      canvas.height = Math.floor(vp.h * dpr);
       renderer.resize(canvas.width, canvas.height);
       checkOrientationGuard();
     }
     window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', () => setTimeout(onResize, 80));
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 150));
     onResize();
 
     function populateRouteList(filterRegion = 'Semua', query = '') {
@@ -486,6 +550,8 @@ window.GAME = (() => {
     document.getElementById('btnAudio').onclick = () => toggleModal('audioModal');
     document.getElementById('btnCam').onclick = () => { camMode = (camMode + 1) % 4; updateCamLabel(); };
     document.getElementById('btnTime').onclick = cycleTime;
+    const btnWeatherEl = document.getElementById('btnWeather');
+    if (btnWeatherEl) btnWeatherEl.onclick = toggleWeatherMode;
     document.getElementById('btnDoor').onclick = () => { window.AUDIO.init(); toggleDoor(); };
     document.getElementById('btnLights').onclick = () => { car.headlights = !car.headlights; };
     document.querySelectorAll('.close-modal').forEach(b => b.onclick = () => {
@@ -514,6 +580,16 @@ window.GAME = (() => {
       angkotMeshes = buildAngkotMeshes(gl, wearMode);
       disposeAngkotMeshes(gl, oldMeshes);
     };
+    const selWeather = document.getElementById('selWeather');
+    if (selWeather) {
+      selWeather.onchange = e => {
+        weatherMode = e.target.value;
+        if (weatherMode === 'rain') isRaining = true;
+        else if (weatherMode === 'dry') isRaining = false;
+      };
+    }
+    const chkAutoTime = document.getElementById('chkAutoTime');
+    if (chkAutoTime) chkAutoTime.onchange = e => { autoTime = e.target.checked; };
     document.getElementById('chkSSAO').onchange = e => {
       qualitySSAO = e.target.checked;
     };
@@ -687,6 +763,51 @@ window.GAME = (() => {
         if (toastTimer <= 0) document.getElementById('toast').classList.remove('show');
       }
 
+      // 1. Automatic Time-of-Day Progression (Pagi -> Siang -> Sore -> Malam)
+      if (autoTime) {
+        const isDeepNight = clockHour >= 21.0 || clockHour < 4.5;
+        const speedHrPerSec = isDeepNight ? 0.14 : 0.085; // ~3.8 min full 24h cycle; brisker deep midnight
+        clockHour = (clockHour + dt * speedHrPerSec) % 24.0;
+      }
+
+      // 2. Automatic Weather Cycle (Cerah <-> Hujan Deras + Realistic Ground Wetness Drying)
+      if (weatherMode === 'auto') {
+        rainPhaseTimer -= dt;
+        if (rainPhaseTimer <= 0) {
+          isRaining = !isRaining;
+          rainPhaseTimer = isRaining ? (36.0 + Math.random() * 18.0) : (40.0 + Math.random() * 20.0);
+          if (gameStarted) {
+            showToast(isRaining ? '🌧 Hujan Turun di Jakarta!' : '🌤 Hujan Mulai Reda',
+              isRaining ? 'Waspada jalan basah & aktifkan wiper' : 'Aspal berangsur kering kembali');
+          }
+        }
+      } else {
+        isRaining = (weatherMode === 'rain');
+      }
+
+      const targetRain = isRaining ? 1.0 : 0.0;
+      rainLevel = lerp(rainLevel, targetRain, Math.min(1, dt * (isRaining ? 0.24 : 0.30)));
+      if (isRaining && rainLevel > 0.12) {
+        wetness = Math.min(1.0, wetness + dt * 0.16 * Math.max(0.35, rainLevel));
+      } else if (rainLevel < 0.12) {
+        wetness = Math.max(0.0, wetness - dt * 0.042); // Roads stay glistening wet longer after rain stops!
+      }
+
+      // Automatic Headlight Assist when Dusk/Malam or Hujan
+      const curNight = renderer.evalAtmosphere(clockHour, rainLevel).nightFactor;
+      const shouldLights = (curNight > 0.36 || rainLevel > 0.38);
+      if (shouldLights && !lastAutoLights) car.headlights = true;
+      lastAutoLights = shouldLights;
+
+      // Windshield Wiper Sweep Animation
+      if (rainLevel > 0.08) {
+        wiperPhase += dt * (2.6 + rainLevel * 1.4);
+        const sweep = 0.5 - 0.5 * Math.cos(wiperPhase);
+        wiperAngle = lerp(1.42, 0.22, sweep);
+      } else {
+        wiperAngle = lerp(wiperAngle, 1.42, Math.min(1, dt * 4.5));
+      }
+
       blinkTimer += dt;
       if (blinkTimer >= 0.42) {
         blinkTimer = 0;
@@ -839,7 +960,7 @@ window.GAME = (() => {
       car.wheelSpin += (car.speed / 0.31) * dt;
       car.doorSlide = lerp(car.doorSlide, car.doorOpen ? 1.0 : 0.0, Math.min(1, dt * 6));
 
-      // Exhaust Smoke Particles
+      // Exhaust Smoke & Wet-Road Tire Spray Particles
       exhaustSpawnT -= dt;
       if ((throttle > 0.2 || car.rpm > 2400) && exhaustSpawnT <= 0) {
         exhaustSpawnT = throttle > 0.5 ? 0.07 : 0.14;
@@ -851,6 +972,22 @@ window.GAME = (() => {
           vy: 0.45 + Math.random() * 0.35,
           vz: -fwdZ * (1.8 + throttle * 2.2) + (Math.random() - 0.5) * 0.5,
           life: 0, maxLife: 0.65
+        });
+      }
+      spraySpawnT -= dt;
+      if (wetness > 0.22 && Math.abs(car.speed) > 4.5 && spraySpawnT <= 0) {
+        spraySpawnT = 0.06;
+        const dirS = car.speed >= 0 ? -1 : 1;
+        [-0.74, 0.74].forEach(wxOff => {
+          const sx = car.x + rightX * wxOff - fwdX * 1.38;
+          const sz = car.z + rightZ * wxOff - fwdZ * 1.38;
+          exhaustParticles.push({
+            x: sx, y: car.y + 0.14, z: sz,
+            vx: fwdX * car.speed * dirS * 0.22 + (Math.random() - 0.5) * 0.7,
+            vy: 0.38 + Math.random() * 0.45,
+            vz: fwdZ * car.speed * dirS * 0.22 + (Math.random() - 0.5) * 0.7,
+            life: 0, maxLife: 0.45
+          });
         });
       }
       for (let i = exhaustParticles.length - 1; i >= 0; i--) {
@@ -941,10 +1078,14 @@ window.GAME = (() => {
         }
       });
 
-      // === UPDATE WARGA CROWD WALKING ===
+      // === UPDATE WARGA CROWD WALKING & ANIMATED UMBRELLAS ===
+      const wantRainUmb = rainLevel > 0.24;
       for (let i = 0; i < crowdWarga.length; i++) {
         const w = crowdWarga[i];
         w.phase += dt * (w.kind === 'walk' ? w.speed * 4.2 : 1.4);
+        if (w.kind === 'walk') {
+          updateUmbrella(w, dt, wantRainUmb);
+        }
         if (w.kind !== 'walk') continue;
         const lp = w.loop;
         const step = w.speed * dt * w.dirSign;
@@ -971,6 +1112,15 @@ window.GAME = (() => {
         }
       }
 
+      // Halte Waiting Passengers also smoothly open/fold umbrellas with rain!
+      for (let s = 0; s < stopWaiters.length; s++) {
+        const list = stopWaiters[s];
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          updateUmbrella(list[k], dt, wantRainUmb);
+        }
+      }
+
       for (let i = leavingWarga.length - 1; i >= 0; i--) {
         const lw = leavingWarga[i];
         lw.life -= dt;
@@ -978,6 +1128,7 @@ window.GAME = (() => {
         lw.phase += dt * 5.2;
         lw.x += Math.sin(lw.yaw) * 1.25 * dt;
         lw.z += Math.cos(lw.yaw) * 1.25 * dt;
+        updateUmbrella(lw, dt, wantRainUmb);
       }
 
       // === ANIMATED PASSENGER PICKUP & DROPOFF (ZERO TELEPORT!) ===
@@ -985,6 +1136,13 @@ window.GAME = (() => {
       for (let i = transfers.length - 1; i >= 0; i--) {
         const tr = transfers[i];
         tr.t += dt / tr.duration;
+        if (tr.type === 'board') {
+          // Smoothly fold & stow umbrella before ducking into Angkot cabin!
+          updateUmbrella(tr.pax, dt, false, 2.4);
+        } else if (tr.type === 'alight' && tr.t >= 0.72) {
+          // Begin taking out umbrella once stepped clear of doorway onto rainy sidewalk
+          updateUmbrella(tr.pax, dt, wantRainUmb, 1.3);
+        }
         if (tr.type === 'alight' && !tr.tapped && tr.t >= 0.45) {
           tr.tapped = true;
           const earn = 4500;
@@ -1002,7 +1160,7 @@ window.GAME = (() => {
         if (tr.t >= 1.0) {
           transfers.splice(i, 1);
           if (tr.type === 'board') {
-            stats.onboard.push({ ...tr.pax, seatIdx: tr.seatIdx });
+            stats.onboard.push({ ...tr.pax, umbEquip: 0, umbRaise: 0, umbOpen: 0, seatIdx: tr.seatIdx });
           } else {
             const pWait = getWaiterWorldPos(tr.stop, tr.waitSlot || 0);
             leavingWarga.push({
@@ -1088,7 +1246,7 @@ window.GAME = (() => {
         }
       }
 
-      window.AUDIO.update(dt, car.rpm, throttle, speedKmh, car.doorOpen, car.braking);
+      window.AUDIO.update(dt, car.rpm, throttle, speedKmh, car.doorOpen, car.braking, rainLevel, wetness);
       updateCamera(dt);
       updateHUDLive(speedKmh);
     }
@@ -1156,7 +1314,7 @@ window.GAME = (() => {
       const st = routeData.stops[targetStopIdx];
       if (st) {
         const d = Math.round(Math.hypot(car.x - st.x, car.z - st.z));
-        document.getElementById('hudDist').textContent = d < 9 ? 'DI HALTE!' : `${d} m`;
+        document.getElementById('hudDist').textContent = d < 9 ? 'HALTE!' : `${d}m`;
       }
 
       const dotsEl = document.getElementById('hudSeats');
@@ -1170,18 +1328,31 @@ window.GAME = (() => {
       const manifestEl = document.getElementById('hudManifest');
       if (transfers.length > 0) {
         const act = transfers[0];
-        manifestEl.innerHTML = `<div class="man-row"><span>🚶 ${act.pax.name}</span><span>${act.type === 'board' ? 'Sedang naik...' : 'Sedang turun...'}</span></div>`;
+        manifestEl.innerHTML = `<div class="man-row"><span>🚶 ${act.pax.name}</span><span>${act.type === 'board' ? 'Naik...' : 'Turun...'}</span></div>`;
       } else if (stats.onboard.length === 0) {
-        manifestEl.innerHTML = '<div class="man-empty">Belum ada penumpang di kabin.</div>';
+        manifestEl.innerHTML = '<div class="man-empty">Kabin kosong</div>';
       } else {
-        manifestEl.innerHTML = stats.onboard.slice(0, 4).map(p =>
+        manifestEl.innerHTML = stats.onboard.slice(0, 2).map(p =>
           `<div class="man-row"><span>${p.name}</span><span>→ ${routeData.stops[p.destIdx]?.name.split('/')[0] || 'Tujuan'}</span></div>`
-        ).join('') + (stats.onboard.length > 4 ? `<div class="man-more">+${stats.onboard.length - 4} penumpang lainnya</div>` : '');
+        ).join('') + (stats.onboard.length > 2 ? `<div class="man-more">+${stats.onboard.length - 2} lainnya</div>` : '');
       }
 
       const btnDoor = document.getElementById('btnDoor');
-      btnDoor.textContent = car.doorOpen ? '🚪 Pintu: BUKA (P)' : '🚪 Pintu: TUTUP (P)';
+      btnDoor.textContent = car.doorOpen ? '🚪 Buka' : '🚪 Tutup';
       btnDoor.classList.toggle('active-pill', car.doorOpen);
+
+      const period = renderer.getPeriodName(clockHour);
+      const tIcon = period === 'Malam' ? '🌙' : (period === 'Sore' ? '🌇' : (period === 'Pagi' ? '🌅' : '☀'));
+      const btnTimeEl = document.getElementById('btnTime');
+      if (btnTimeEl) btnTimeEl.textContent = `${tIcon} ${formatClock(clockHour)} ${period}`;
+
+      const btnWeatherEl = document.getElementById('btnWeather');
+      if (btnWeatherEl) {
+        if (rainLevel > 0.45) btnWeatherEl.textContent = '⛈ Hujan';
+        else if (rainLevel > 0.12) btnWeatherEl.textContent = '🌦 Gerimis';
+        else btnWeatherEl.textContent = weatherMode === 'auto' ? '🌤 Cerah' : '☀ Kering';
+        btnWeatherEl.classList.toggle('active-pill', isRaining);
+      }
 
       drawMinimap();
     }
@@ -1314,6 +1485,13 @@ window.GAME = (() => {
       const swZ = car.z - rz * 0.42 + fz * 1.48;
       const mSteer = mat4FromTRS(mPool[2], swX, car.y + 1.04, swZ, 0.42, car.yaw, car.steer * 3.8);
       opaque.push({ mesh: angkotMeshes.steer, model: mSteer, isVehicle: true });
+
+      const wpL = carLocalToWorld(-0.52, 1.20, 1.885);
+      const wpR = carLocalToWorld( 0.06, 1.20, 1.885);
+      const mWipL = mat4FromTRS(mPool[8], wpL.x, wpL.y, wpL.z, car.pitch - 0.45, car.yaw, car.roll - wiperAngle);
+      const mWipR = mat4FromTRS(mPool[9], wpR.x, wpR.y, wpR.z, car.pitch - 0.45, car.yaw, car.roll - wiperAngle);
+      opaque.push({ mesh: angkotMeshes.wiper, model: mWipL, isVehicle: true });
+      opaque.push({ mesh: angkotMeshes.wiper, model: mWipR, isVehicle: true });
 
       if (car.headlights) opaque.push({ mesh: angkotMeshes.headMesh, model: mBody, isVehicle: true });
       if (car.braking || car.headlights) opaque.push({ mesh: angkotMeshes.tailMesh, model: mBody, isVehicle: true });
@@ -1489,19 +1667,23 @@ window.GAME = (() => {
         trans.push({ mesh: puffMesh, model: mP });
       }
 
-      const headPower = car.headlights ? (timeIdx === 3 ? 3.4 : 0.12) : 0.0;
+      const atm = renderer.evalAtmosphere(clockHour, rainLevel);
+      const darkBoost = Math.max(atm.nightFactor, rainLevel * 0.65);
+      const headPower = car.headlights ? (0.14 + darkBoost * 3.35) : 0.0;
       const headPosL = [car.x + rx * 0.60 + fx * 2.06, car.y + 0.76, car.z + rz * 0.60 + fz * 2.06];
       const headPosR = [car.x - rx * 0.60 + fx * 2.06, car.y + 0.76, car.z - rz * 0.60 + fz * 2.06];
       const headDir  = [fx, -0.14, fz];
       const cabinPos = [car.x - fx * 0.15, car.y + 1.62, car.z - fz * 0.15];
-      const cabinPower = car.cabinLight ? (timeIdx === 3 ? 1.85 : 0.85) : 0.0;
+      const cabinPower = car.cabinLight ? (0.85 + darkBoost * 1.15) : 0.0;
 
       renderer.render({
         time: totalTime,
         camPos,
         camTarget,
         fov: camMode === 2 ? 1.12 : 0.92,
-        timeIdx,
+        clockHour,
+        rainLevel,
+        wetness,
         qualitySSAO,
         drawCallsOpaque: opaque,
         drawCallsTransparent: trans,

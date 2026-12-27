@@ -50,6 +50,8 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uGroundHaze;
 uniform float uTime;
 uniform float uNightFactor;
+uniform float uRain;
+uniform float uWetness;
 
 out vec4 fragColor;
 
@@ -86,48 +88,54 @@ void main() {
   vec4 worldFar = uInvVP * ndc;
   vec3 dir = normalize(worldFar.xyz / worldFar.w - uCamPos);
 
-  float h = clamp(dir.y, -0.2, 1.0);
   float up = clamp(dir.y, 0.0, 1.0);
-  vec3 col = mix(uSkyHorizon, uSkyZenith, pow(up, 0.55));
+  vec3 zen = mix(uSkyZenith, mix(vec3(0.11, 0.14, 0.19), vec3(0.015, 0.02, 0.035), uNightFactor), uRain * 0.78);
+  vec3 hor = mix(uSkyHorizon, mix(vec3(0.32, 0.36, 0.42), vec3(0.04, 0.055, 0.09), uNightFactor), uRain * 0.72);
+  vec3 col = mix(hor, zen, pow(up, 0.55));
   if (dir.y < 0.0) {
-    col = mix(uSkyHorizon, uGroundHaze, clamp(-dir.y * 4.5, 0.0, 1.0));
+    col = mix(hor, uGroundHaze, clamp(-dir.y * 4.5, 0.0, 1.0));
   }
 
-  // Atmospheric sun glow & crisp solar disc
+  // Atmospheric sun glow & crisp solar disc (diffused behind clouds when raining)
+  float sunVis = (1.0 - uNightFactor) * (1.0 - uRain * 0.88);
   float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-  col += uSunColor * pow(sunDot, 7.0) * (0.42 - 0.30 * uNightFactor);
-  col += uSunColor * pow(sunDot, 96.0) * (1.2 - 0.9 * uNightFactor);
+  col += uSunColor * pow(sunDot, 7.0) * (0.42 * sunVis);
+  col += uSunColor * pow(sunDot, 96.0) * (1.2 * sunVis);
   float disc = smoothstep(0.99935, 0.99975, sunDot);
-  col += uSunColor * disc * (6.0 * (1.0 - uNightFactor));
+  col += uSunColor * disc * (6.0 * sunVis);
 
-  // Tropical Jakarta clouds
-  if (dir.y > 0.015) {
-    vec2 cloudUV = dir.xz / (dir.y + 0.14) * 1.15 + vec2(uTime * 0.008, uTime * 0.003);
+  // Tropical Jakarta clouds -> thicker slate-grey monsoon deck during rain
+  if (dir.y > 0.012) {
+    float drift = uRain > 0.2 ? 0.022 : 0.008;
+    vec2 cloudUV = dir.xz / (dir.y + 0.14) * 1.15 + vec2(uTime * drift, uTime * drift * 0.45);
     float c = fbm(cloudUV);
-    float cloudMask = smoothstep(0.46, 0.78, c) * smoothstep(0.015, 0.18, dir.y);
-    vec3 cloudLit = mix(uSkyHorizon * 1.15, vec3(1.0, 0.96, 0.90) * (1.0 - 0.72 * uNightFactor), 0.7);
-    cloudLit += uSunColor * pow(sunDot, 6.0) * 0.45;
-    col = mix(col, cloudLit, cloudMask * (0.68 - 0.32 * uNightFactor));
+    float thr = mix(0.46, 0.14, uRain);
+    float cloudMask = smoothstep(thr, 0.78, c) * smoothstep(0.012, 0.16, dir.y);
+    vec3 clearCloud = mix(hor * 1.15, vec3(1.0, 0.96, 0.90) * (1.0 - 0.72 * uNightFactor), 0.7);
+    clearCloud += uSunColor * pow(sunDot, 6.0) * 0.45 * (1.0 - uRain * 0.85);
+    vec3 stormCloud = mix(vec3(0.14, 0.17, 0.22), vec3(0.03, 0.04, 0.06), uNightFactor) + hor * 0.25;
+    vec3 cloudLit = mix(clearCloud, stormCloud, uRain * 0.85);
+    col = mix(col, cloudLit, cloudMask * mix(0.68 - 0.32 * uNightFactor, 0.90, uRain));
   }
 
-  // Stars at night
-  if (uNightFactor > 0.25 && dir.y > 0.05) {
+  // Stars at clear night (hidden under rain clouds)
+  if (uNightFactor > 0.25 && uRain < 0.45 && dir.y > 0.05) {
     vec2 starCell = floor(dir.xz / (dir.y + 0.35) * 120.0);
     float s = hash21(starCell);
     if (s > 0.993) {
       float twinkle = 0.6 + 0.4 * sin(uTime * 3.0 + s * 100.0);
-      col += vec3(0.85, 0.92, 1.0) * twinkle * uNightFactor * smoothstep(0.05, 0.3, dir.y) * 1.3;
+      col += vec3(0.85, 0.92, 1.0) * twinkle * uNightFactor * (1.0 - uRain * 2.0) * smoothstep(0.05, 0.3, dir.y) * 1.3;
     }
   }
 
-  // Distant Jakarta skyline silhouette ring
+  // Distant Jakarta skyline silhouette ring + rain horizon curtain
   float az = atan(dir.z, dir.x);
   float towerH = 0.018 + 0.042 * step(0.58, hash21(vec2(floor(az * 24.0), 1.0)))
                        + 0.032 * step(0.75, hash21(vec2(floor(az * 42.0), 3.0)));
   if (dir.y > -0.02 && dir.y < towerH) {
     float mask = smoothstep(towerH, towerH - 0.004, dir.y);
-    vec3 skySil = mix(uSkyHorizon * 0.58, vec3(0.05, 0.08, 0.14), 0.35 + 0.5 * uNightFactor);
-    col = mix(col, skySil, mask * 0.75);
+    vec3 skySil = mix(hor * 0.58, vec3(0.05, 0.08, 0.14), 0.35 + 0.5 * uNightFactor);
+    col = mix(col, skySil, mask * (0.75 - 0.35 * uRain));
   }
 
   fragColor = vec4(col, 1.0);
@@ -209,6 +217,8 @@ uniform vec3 uSkyColor;
 uniform vec3 uGroundColor;
 uniform float uNightFactor;
 uniform float uTime;
+uniform float uRain;
+uniform float uWetness;
 
 // Angkot Dual Headlights + Interior Cabin Light
 uniform vec3 uHeadPosL;
@@ -254,19 +264,42 @@ float fbm2(vec2 p) {
   return v;
 }
 
-// // Procedural High-Contrast Environment Map for Mirror Chrome & Glass Reflections
+vec2 calcRainRipples(vec2 wp, float t) {
+  vec2 normSum = vec2(0.0);
+  for (int k = 0; k < 2; k++) {
+    float sc = (k == 0) ? 1.55 : 2.75;
+    vec2 p = wp * sc + vec2(float(k) * 17.3, float(k) * 9.1);
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    float rnd = hash21(cell);
+    float rnd2 = hash21(cell + vec2(31.7, 12.4));
+    float age = fract(t * 1.45 + rnd);
+    vec2 center = vec2(0.22 + 0.56 * rnd2, 0.22 + 0.56 * fract(rnd * 7.13));
+    vec2 diff = f - center;
+    float d = length(diff);
+    float ringPos = age * 0.45;
+    float band = smoothstep(0.13, 0.0, abs(d - ringPos)) * smoothstep(1.0, 0.0, age) * step(0.22, rnd);
+    float wave = sin((d - ringPos) * 56.0) * band;
+    if (d > 0.002) {
+      normSum += (diff / d) * wave;
+    }
+  }
+  return normSum;
+}
+
+// // Procedural High-Contrast Environment Map for Mirror Chrome, Puddles & Glass Reflections
 vec3 sampleEnv(vec3 R, float rough) {
   float up = clamp(R.y, 0.0, 1.0);
   vec3 zenithCol = mix(vec3(0.06, 0.22, 0.56), vec3(0.01, 0.02, 0.05), uNightFactor);
   vec3 horizCol  = mix(vec3(0.72, 0.58, 0.48), vec3(0.06, 0.09, 0.16), uNightFactor);
+  zenithCol = mix(zenithCol, mix(vec3(0.12, 0.15, 0.20), vec3(0.02, 0.03, 0.05), uNightFactor), uRain * 0.72);
+  horizCol  = mix(horizCol,  mix(vec3(0.32, 0.36, 0.42), vec3(0.05, 0.07, 0.11), uNightFactor), uRain * 0.68);
   vec3 sky = mix(horizCol, zenithCol, pow(max(up, 0.0001), 0.55));
   if (R.y < 0.0) {
-    // Dark asphalt & lane line reflection below horizon for genuine chrome contrast!
     float stripe = smoothstep(0.95, 0.995, abs(sin(R.x * 10.0)));
     vec3 gDark = mix(vec3(0.025, 0.028, 0.034), vec3(0.012, 0.014, 0.018), uNightFactor);
     sky = mix(gDark, vec3(0.35, 0.32, 0.24), stripe * (1.0 - rough) * 0.55);
   } else {
-    // Crisp dark skyline silhouette reflected on chrome horizon band
     float az = atan(R.z, R.x);
     float bldg = step(0.42, hash21(vec2(floor(az * 20.0), 2.0))) * 0.19;
     if (R.y < bldg) {
@@ -274,10 +307,10 @@ vec3 sampleEnv(vec3 R, float rough) {
       sky = mix(vec3(0.04, 0.05, 0.08), vec3(1.0, 0.78, 0.42) * (0.25 + 0.75 * uNightFactor), litWin * 0.55);
     }
   }
-  // Sharp Sun specular highlight + opposing cool rim lobe on Chrome
+  float sunVis = (1.0 - 0.75 * uNightFactor) * (1.0 - uRain * 0.85);
   float sDot = max(dot(R, normalize(uSunDir)), 0.0);
   float expSun = mix(240.0, 14.0, rough * rough);
-  sky += uSunColor * pow(max(sDot, 0.0001), expSun) * mix(4.2, 0.4, rough) * (1.0 - 0.75 * uNightFactor);
+  sky += uSunColor * pow(max(sDot, 0.0001), expSun) * mix(4.2, 0.4, rough) * sunVis;
   float fDot = max(dot(R, normalize(uFillDir)), 0.0);
   sky += uFillColor * pow(max(fDot, 0.0001), mix(36.0, 5.0, rough)) * 0.95;
   return sky;
@@ -292,7 +325,6 @@ float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L) {
   float cosTheta = clamp(dot(N, L), 0.0, 1.0);
   float bias = max(0.0014 * (1.0 - cosTheta), 0.00038);
   vec2 ts = 1.15 / vec2(textureSize(uShadowMap, 0));
-  // Fast 5-tap rotated cross PCF shadow (sharp & 2x faster than 3x3!)
   float shadow = 0.0;
   vec2 taps[5] = vec2[](vec2(0.0, 0.0), vec2(-1.0, -0.5), vec2(1.0, 0.5), vec2(-0.5, 1.0), vec2(0.5, -1.0));
   for (int i = 0; i < 5; i++) {
@@ -331,18 +363,18 @@ vec3 evalSpot(vec3 worldPos, vec3 N, vec3 V, vec3 lightPos, vec3 lightDir, float
   if (power <= 0.01) return vec3(0.0);
   vec3 toFrag = worldPos - lightPos;
   float dist = length(toFrag);
-  if (dist > 46.0 || dist < 0.05) return vec3(0.0);
+  if (dist > 48.0 || dist < 0.05) return vec3(0.0);
   vec3 L_in = toFrag / dist;
   float cone = dot(L_in, normalize(lightDir));
-  float spot = smoothstep(0.80, 0.95, cone);
+  float spot = smoothstep(0.79, 0.95, cone);
   if (spot <= 0.001) return vec3(0.0);
-  float atten = spot * power / (1.0 + 0.05 * dist + 0.012 * dist * dist);
+  float atten = spot * power / (1.0 + 0.045 * dist + 0.011 * dist * dist);
   vec3 L = -L_in;
   float NdotL = max(dot(N, L), 0.0);
   vec3 H = normalize(V + L);
-  float spec = pow(max(dot(N, H), 0.0001), mix(16.0, 96.0, 1.0 - rough));
+  float spec = pow(max(dot(N, H), 0.0001), mix(16.0, 140.0, 1.0 - rough));
   vec3 lightCol = vec3(1.0, 0.94, 0.80) * 3.4;
-  return (albedo * (1.0 - metal * 0.7) * NdotL + vec3(spec) * mix(0.15, 0.85, 1.0 - rough)) * lightCol * atten;
+  return (albedo * (1.0 - metal * 0.7) * NdotL + vec3(spec) * mix(0.15, 1.15, 1.0 - rough)) * lightCol * atten;
 }
 
 void main() {
@@ -355,7 +387,6 @@ void main() {
   float metal = clamp(vMat.z, 0.0, 1.0);
   float texId = vMat.w;
 
-  // Convert stylized sRGB-authored vertex color into true linear space for crisp ACES contrast!
   vec3 tintSrgb = vec3(1.0);
   bool isSkinFrag = false;
   if (abs(matType - 3.0) > 0.2) {
@@ -367,7 +398,6 @@ void main() {
   float localAO = pow(clamp(vAO, 0.06, 1.0), 1.55);
   float emissive = vExtra.x;
 
-  // Optional Texture Map (Livery / Architectural Facades / Genteng / Paving / Foliage / Face / Cloth)
   if (uHasTex > 0.5) {
     vec4 tCol = texture(uTex, vUV);
     vec3 tLin = pow(max(tCol.rgb, vec3(0.001)), vec3(1.85));
@@ -378,14 +408,12 @@ void main() {
     }
 
     if (abs(texId - 6.0) < 0.2) {
-      // Skyscraper Curtain Wall: Dark/blue panes reflect sky & sun, concrete spandrels stay matte!
       float isGlass = smoothstep(0.06, 0.22, tCol.b - tCol.r * 0.65);
       vec3 envW = sampleEnv(reflect(-V, N), 0.08);
       albedo = mix(albedo, mix(albedo, envW, 0.58), isGlass);
       rough = mix(0.72, 0.07, isGlass);
       metal = mix(0.12, 0.65, isGlass);
     } else if (abs(texId - 7.0) < 0.2) {
-      // Micro-bump relief derived from texture luminance gradient (Genteng, Batu Alam, Conblock, Wood)
       float eps = 1.0 / 512.0;
       float lR = dot(texture(uTex, vUV + vec2(eps, 0.0)).rgb, vec3(0.33));
       float lU = dot(texture(uTex, vUV + vec2(0.0, eps)).rgb, vec3(0.33));
@@ -394,24 +422,43 @@ void main() {
     }
   }
 
-  // Procedural HD Detail per texId & Material Type
+  float wetPuddle = 0.0;
+  float waterSheen = 0.0;
+
+  // Procedural HD Detail + Realistic Wet Puddles & Ripples
   if (abs(texId - 1.0) < 0.2) {
-    // Deep Dark Jakarta Asphalt with aggregate micro-grain
     vec2 wp = vWorldPos.xz;
     float grain = vnoise(wp * 14.0) * 0.22 + vnoise(wp * 42.0) * 0.12;
     albedo = vec3(0.032, 0.035, 0.041) * (0.82 + grain);
     rough = clamp(0.76 + (vnoise(wp * 3.2) - 0.5) * 0.18, 0.58, 0.95);
-    N = normalize(N + vec3((vnoise(wp * 20.0) - 0.5) * 0.07, 0.0, (vnoise(wp * 20.0 + 9.2) - 0.5) * 0.07));
+    float puddleNoise = fbm2(wp * 0.075) * 0.68 + vnoise(wp * 0.24) * 0.32;
+    wetPuddle = smoothstep(0.60 - uWetness * 0.30, 0.78 - uWetness * 0.24, puddleNoise) * uWetness;
+    float grainAmp = mix(1.0, 0.08, wetPuddle);
+    N = normalize(N + vec3((vnoise(wp * 20.0) - 0.5) * 0.07 * grainAmp, 0.0, (vnoise(wp * 20.0 + 9.2) - 0.5) * 0.07 * grainAmp));
+    if (uWetness > 0.01) {
+      albedo *= mix(1.0, 0.40, clamp(uWetness * 1.15, 0.0, 1.0));
+      rough = mix(rough, mix(0.24, 0.035, wetPuddle), uWetness);
+      waterSheen = mix(0.22 * uWetness, 1.35, wetPuddle);
+      if (uRain > 0.02 && distCam < 75.0) {
+        vec2 rip = calcRainRipples(wp, uTime) * uRain * mix(0.07, 0.28, wetPuddle) * (1.0 - smoothstep(45.0, 75.0, distCam));
+        N = normalize(N + vec3(rip.x, 0.0, rip.y));
+      }
+    }
   } else if (abs(texId - 2.0) < 0.2) {
-    // Sidewalk Conblock Paving with deep dark joints
     vec2 tileUV = fract(vWorldPos.xz * 1.4);
     float seam = min(smoothstep(0.0, 0.07, tileUV.x) * smoothstep(1.0, 0.93, tileUV.x),
                      smoothstep(0.0, 0.07, tileUV.y) * smoothstep(1.0, 0.93, tileUV.y));
     float tileVar = 0.88 + 0.18 * hash21(floor(vWorldPos.xz * 1.4));
     albedo *= tileVar * mix(0.28, 1.0, seam);
     localAO *= mix(0.25, 1.0, seam);
+    if (uWetness > 0.01) {
+      float pNoise = fbm2(vWorldPos.xz * 0.12);
+      wetPuddle = smoothstep(0.58 - uWetness * 0.26, 0.78 - uWetness * 0.20, pNoise) * uWetness;
+      albedo *= mix(1.0, 0.56, uWetness * 0.9);
+      rough = mix(rough, mix(0.32, 0.06, wetPuddle), uWetness * 0.9);
+      waterSheen = mix(0.16 * uWetness, 0.95, wetPuddle);
+    }
   } else if (abs(texId - 3.0) < 0.2) {
-    // Anti-Aliased Skyscraper Curtain Wall Windows (Zero Moiré!)
     vec2 bUV = vUV * max(vExtra.y, 1.0);
     vec2 cell = fract(bUV);
     vec2 cid = floor(bUV);
@@ -428,35 +475,45 @@ void main() {
       vec3 R_win = reflect(-V, N);
       vec3 winEnv = sampleEnv(R_win, 0.08);
       vec3 glassCol = mix(vec3(0.03, 0.08, 0.14), winEnv, 0.72);
-      float litRoom = step(0.56, rnd) * (0.14 + 0.86 * uNightFactor);
+      float litRoom = step(0.56, rnd) * (0.14 + 0.86 * max(uNightFactor, uRain * 0.45));
       glassCol += vec3(1.0, 0.82, 0.48) * litRoom * 0.62;
       albedo = mix(albedo * 0.55, glassCol, frame);
       rough = mix(0.65, 0.08, frame);
       metal = mix(0.1, 0.70, frame);
     }
   } else if (abs(texId - 4.0) < 0.2) {
-    // Terracotta Genteng Roof Tiles
     vec2 gUV = fract(vUV * max(vExtra.y, 4.0));
     float ridge = smoothstep(0.0, 0.18, gUV.x) * smoothstep(1.0, 0.82, gUV.x);
     float rowShadow = smoothstep(0.0, 0.18, gUV.y);
     albedo *= mix(0.55, 1.06, ridge) * mix(0.42, 1.0, rowShadow);
     localAO *= mix(0.38, 1.0, rowShadow);
   } else if (abs(texId - 5.0) < 0.2) {
-    // Corrugated Zinc Roof (Seng)
     float wave = sin(vUV.x * max(vExtra.y, 12.0) * 6.2831);
     N = normalize(N + vec3(wave * 0.18, 0.0, 0.0));
     albedo *= 0.82 + 0.18 * wave;
     localAO *= mix(0.52, 1.0, wave * 0.5 + 0.5);
   }
 
+  // General wet road markings / sidewalks / vehicle wet sheen
+  if (uWetness > 0.02 && abs(matType) < 0.2 && N.y > 0.55 && abs(texId - 1.0) > 0.2) {
+    if (uIsVehicle > 0.5) {
+      rough = mix(rough, 0.07, uWetness * 0.65);
+      waterSheen = max(waterSheen, uWetness * 0.35);
+    } else if (vWorldPos.y < 0.35) {
+      float pN = fbm2(vWorldPos.xz * 0.09);
+      float damp = smoothstep(0.40 - uWetness * 0.25, 0.76 - uWetness * 0.2, pN) * uWetness;
+      albedo *= mix(1.0, 0.54, damp * 0.85);
+      rough = mix(rough, mix(0.28, 0.06, damp), uWetness);
+      waterSheen = max(waterSheen, damp * 0.95);
+    }
+  }
+
   // === MATERIAL SPECIALIZATION: CHROME vs RUST vs TARP vs GLASS ===
   if (abs(matType - 1.0) < 0.2) {
-    // CHROME: Mirror-like specular metal, ultra-low roughness
     metal = 0.99;
     rough = 0.04;
     albedo = vec3(0.92, 0.95, 0.99);
   } else if (abs(matType - 2.0) < 0.2) {
-    // RUST: Matte rough pitted iron oxide, low metalness, strong micro-bump
     vec3 rCoord = vWorldPos * 7.5 + vec3(vUV * 4.0, 0.0);
     float rn1 = fbm2(rCoord.xy + rCoord.z * 0.7);
     float rn2 = vnoise(rCoord.xz * 4.2);
@@ -471,26 +528,22 @@ void main() {
     N = normalize(N + pert);
     localAO *= mix(0.55, 1.0, rn1);
   } else if (abs(matType - 3.0) < 0.2) {
-    // TARP (TERPAL): Woven PE pattern + glowing solar subsurface transmission
     vec2 wUV = vUV * 18.0;
     float weave = 0.84 + 0.16 * sin(wUV.x * 6.2831) * sin(wUV.y * 6.2831);
     albedo *= weave;
-    rough = 0.48;
+    rough = mix(0.48, 0.16, uWetness * 0.8);
     metal = 0.0;
   } else if (abs(matType - 4.0) < 0.2) {
-    // VEHICLE GLASS: Crisp sky/city reflection
     rough = 0.035;
     metal = 0.15;
   }
 
-  // Contact Shadow Decal fast-path ("kendaraan Napak di jalan")
   if (abs(matType - 6.0) < 0.2) {
     float sa = texture(uTex, vUV).a;
     fragColor = vec4(0.015, 0.016, 0.02, sa * 0.92);
     return;
   }
 
-  // Emissive fast-path (Headlights, brake lights, LED route sign, warung bulbs)
   if (abs(matType - 5.0) < 0.2 || emissive > 0.4) {
     vec3 emCol = pow(max(vColor * tintSrgb, vec3(0.001)), vec3(1.2)) * max(emissive, 1.2);
     if (uHasTex > 0.5) emCol = texture(uTex, vUV).rgb * max(emissive, 1.2);
@@ -499,14 +552,13 @@ void main() {
   }
 
   // === COOK-TORRANCE PBR + DUAL-LIGHT + RIM + SUN-BACKLIT TARP ===
-  vec3 F0 = mix(vec3(0.04), albedo, metal);
+  vec3 F0 = mix(vec3(0.04 + waterSheen * 0.045), albedo, metal);
   if (abs(matType - 4.0) < 0.2) F0 = vec3(0.12);
 
   vec3 L1 = normalize(uSunDir);
   vec3 L2 = normalize(uFillDir);
   float shadow = calcShadow(vLightPos, N, L1);
 
-  // Light 1: Warm Key Sunlight
   vec3 H1 = normalize(V + L1);
   float NdotL1 = max(dot(N, L1), 0.0);
   float NdotV  = max(dot(N, V), 0.001);
@@ -517,7 +569,6 @@ void main() {
   vec3 kD1     = (1.0 - F1) * (1.0 - metal);
   vec3 Lo1     = (kD1 * albedo / PI + spec1) * uSunColor * NdotL1 * shadow;
 
-  // Light 2: Opposing Sky-Bounce Counter-Fill (Dual Light Rig so shadow side is sculpted!)
   vec3 H2 = normalize(V + L2);
   float NdotL2 = max(dot(N, L2), 0.0);
   float NDF2   = DistributionGGX(N, H2, rough);
@@ -527,36 +578,31 @@ void main() {
   vec3 kD2     = (1.0 - F2) * (1.0 - metal);
   vec3 Lo2     = (kD2 * albedo / PI + spec2) * uFillColor * NdotL2;
 
-  // Hemisphere Sky + Asphalt Bounce Ambient + IBL Reflections (Chrome gleams mirror-bright!)
   vec3 hemi = mix(uGroundColor, uSkyColor, N.y * 0.5 + 0.5);
   vec3 R = reflect(-V, N);
   vec3 envRefl = sampleEnv(R, rough);
   vec3 F_env = fresnelSchlick(NdotV, F0);
   vec3 kD_env = (1.0 - F_env) * (1.0 - metal);
 
-  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.2 : mix(0.24, 0.9, metal));
+  float iblStrength = (abs(matType - 1.0) < 0.2) ? 1.45 : (abs(matType - 4.0) < 0.2 ? 1.2 : mix(0.24, 0.9, metal) + waterSheen);
   vec3 ambient = (kD_env * albedo * hemi * 0.72 + envRefl * F_env * iblStrength) * localAO;
 
-  // === SUBSURFACE SUNLIGHT PENETRATION ON TARP ("Terpal nyala ditembus matahari") ===
   vec3 tarpGlow = vec3(0.0);
   if (abs(matType - 3.0) < 0.2) {
     vec3 H_back = normalize(L1 + N * 0.35);
     float backScatter = pow(clamp(dot(V, -H_back), 0.0, 1.0), 2.0);
     float wrapSun = clamp(dot(-N, L1) * 0.55 + 0.45, 0.0, 1.0);
     float topSun = clamp(L1.y * 1.4 + 0.38, 0.15, 1.0);
-    float sunTransmit = (backScatter * 2.4 + wrapSun * 1.05) * topSun * (1.0 - 0.75 * uNightFactor);
-    // Keep saturated translucent tarp glow (avoid desaturating to pale white!)
+    float sunTransmit = (backScatter * 2.4 + wrapSun * 1.05) * topSun * (1.0 - 0.75 * uNightFactor) * (1.0 - 0.55 * uRain);
     tarpGlow = pow(max(vColor, vec3(0.01)), vec3(1.2)) * uSunColor * sunTransmit * 0.95;
     tarpGlow += pow(max(vColor, vec3(0.01)), vec3(1.2)) * vec3(1.0, 0.62, 0.25) * (0.20 + 0.85 * uNightFactor) * max(0.0, -N.y * 0.5 + 0.5);
   }
 
-  // === BALANCED ALL-EDGE RIM LIGHTING ("Semua pinggiran jadi kelihatan, cahaya seimbang") ===
   float rimPow = pow(max(1.0 - NdotV, 0.0001), uIsVehicle > 0.5 ? 2.6 : 3.5);
   float rimWeight = uIsVehicle > 0.5 ? 0.58 : 0.20;
   vec3 rimTint = mix(uFillColor * 0.95, uSunColor * 0.75, clamp(dot(N, L1) * 0.5 + 0.5, 0.0, 1.0));
   vec3 rimLight = rimTint * rimPow * rimWeight * mix(vec3(0.32), albedo + vec3(0.28), 0.55) * localAO;
 
-  // === ANGKOT TWIN HEADLIGHTS + CABIN DOME LIGHT ===
   vec3 spotLights = evalSpot(vWorldPos, N, V, uHeadPosL, uHeadDir, uHeadPower, albedo, rough, metal)
                   + evalSpot(vWorldPos, N, V, uHeadPosR, uHeadDir, uHeadPower, albedo, rough, metal);
 
@@ -568,13 +614,15 @@ void main() {
     }
   }
 
-  // Combine all balanced lighting
-  vec3 skinSSS = isSkinFrag ? albedo * vec3(0.42, 0.14, 0.07) * smoothstep(-0.25, 0.65, dot(N, L1)) * shadow : vec3(0.0);
+  vec3 skinSSS = isSkinFrag ? albedo * vec3(0.42, 0.14, 0.07) * smoothstep(-0.25, 0.65, dot(N, L1)) * shadow * (1.0 - uRain * 0.6) : vec3(0.0);
   vec3 color = ambient + (Lo1 + Lo2) * mix(0.45, 1.0, localAO) + tarpGlow + rimLight + spotLights + skinSSS;
 
-  // Subtle atmospheric distance fog blending cleanly into Jakarta horizon
-  float fog = smoothstep(200.0, 620.0, distCam);
-  color = mix(color, uSkyColor * 0.85, fog * 0.74);
+  // Dynamic Weather Fog (pulls closer with dense humid rain mist!)
+  float fogNear = mix(200.0, 72.0, uRain * 0.78);
+  float fogFar  = mix(620.0, 275.0, uRain * 0.68);
+  float fog = smoothstep(fogNear, fogFar, distCam);
+  vec3 fogCol = mix(uSkyColor * 0.85, mix(vec3(0.26, 0.30, 0.36), vec3(0.045, 0.055, 0.085), uNightFactor), uRain * 0.75);
+  color = mix(color, fogCol, fog * mix(0.74, 0.88, uRain));
 
   float outAlpha = 1.0;
   if (abs(matType - 4.0) < 0.2) {
@@ -584,6 +632,169 @@ void main() {
     color = mix(uSkyColor, vColor, 0.55) * 0.82;
   }
   fragColor = vec4(color, outAlpha);
+}`,
+
+  // Instanced 3D Rain Streaks & Ground Ripples
+  RAIN_VERT: `#version 300 es
+precision highp float;
+uniform mat4 uVP;
+uniform vec3 uCamPos;
+uniform vec3 uCamTarget;
+uniform float uTime;
+uniform float uRain;
+
+out vec2 vUV;
+out vec3 vWorldPos;
+out float vSeed;
+
+float h1(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453123); }
+
+void main() {
+  int vid = gl_VertexID;
+  vec2 quad[6] = vec2[](
+    vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
+    vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
+  );
+  vec2 q = quad[vid];
+  vUV = q;
+
+  float fi = float(gl_InstanceID);
+  float r1 = h1(fi);
+  float r2 = h1(fi * 1.37 + 19.3);
+  float r3 = h1(fi * 2.11 + 73.1);
+  vSeed = r1;
+
+  vec3 fDir = normalize(vec3(uCamTarget.x - uCamPos.x, 0.0, uCamTarget.z - uCamPos.z) + vec3(0.0001, 0.0, 0.0));
+  vec3 boxC = vec3(uCamPos.x, 8.5, uCamPos.z) + fDir * 13.0;
+  vec3 span = vec3(44.0, 19.0, 44.0);
+  vec3 vel = vec3(2.2 + sin(uTime * 0.55) * 0.9, -19.0 - r2 * 6.0, 1.1);
+
+  vec3 start = vec3(r1 * span.x, r2 * span.y, r3 * span.z) + vel * uTime;
+  vec3 rel = mod(start - (boxC - span * 0.5), span) - span * 0.5;
+  vec3 dropPos = boxC + rel;
+
+  float streakLen = 0.65 + r3 * 0.45;
+  vec3 dirVel = normalize(vel);
+  vec3 toCam = normalize(uCamPos - dropPos);
+  vec3 side = normalize(cross(toCam, dirVel));
+  float dist = length(uCamPos - dropPos);
+  float halfW = 0.011 + dist * 0.0008;
+
+  vec3 wp = dropPos + dirVel * (q.y * streakLen) + side * ((q.x - 0.5) * 2.0 * halfW);
+  vWorldPos = wp;
+  gl_Position = uVP * vec4(wp, 1.0);
+}`,
+
+  RAIN_FRAG: `#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec3 vWorldPos;
+in float vSeed;
+
+uniform vec3 uCamPos;
+uniform vec3 uSkyColor;
+uniform vec3 uSunColor;
+uniform float uNightFactor;
+uniform float uRain;
+uniform vec3 uHeadPosL;
+uniform vec3 uHeadPosR;
+uniform vec3 uHeadDir;
+uniform float uHeadPower;
+
+out vec4 fragColor;
+
+float headLit(vec3 wp, vec3 lPos) {
+  if (uHeadPower <= 0.05) return 0.0;
+  vec3 toP = wp - lPos;
+  float d = length(toP);
+  if (d > 38.0 || d < 0.1) return 0.0;
+  float cone = dot(toP / d, normalize(uHeadDir));
+  return smoothstep(0.80, 0.96, cone) * uHeadPower / (1.0 + 0.08 * d + 0.01 * d * d);
+}
+
+void main() {
+  if (vWorldPos.y < 0.04) discard;
+  float coreX = exp(-abs(vUV.x - 0.5) * 8.0);
+  float taperY = smoothstep(0.0, 0.25, vUV.y) * smoothstep(1.0, 0.45, vUV.y);
+  float dist = length(uCamPos - vWorldPos);
+  float distFade = (1.0 - smoothstep(18.0, 36.0, dist)) * smoothstep(0.6, 2.2, dist);
+  float hl = headLit(vWorldPos, uHeadPosL) + headLit(vWorldPos, uHeadPosR);
+  vec3 baseCol = mix(uSkyColor * 1.45 + vec3(0.45, 0.52, 0.62), vec3(0.62, 0.68, 0.78), 0.35);
+  baseCol *= (1.0 - 0.68 * uNightFactor);
+  baseCol += uSunColor * (0.14 * (1.0 - uNightFactor));
+  baseCol += vec3(1.0, 0.94, 0.80) * hl * 1.15;
+  float alpha = coreX * taperY * distFade * uRain * (0.28 + 0.22 * fract(vSeed * 3.7) + min(0.35, hl * 0.4));
+  if (alpha < 0.01) discard;
+  fragColor = vec4(baseCol, alpha);
+}`,
+
+  SPLASH_VERT: `#version 300 es
+precision highp float;
+uniform mat4 uVP;
+uniform vec3 uCamPos;
+uniform vec3 uCamTarget;
+uniform float uTime;
+
+out vec2 vUV;
+out float vAge;
+out float vDist;
+
+float h1(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453123); }
+
+float onRoadHeight(vec2 p) {
+  float dMin = min(
+    min(min(abs(p.x + 440.0), abs(p.x + 220.0)), min(abs(p.x), min(abs(p.x - 220.0), abs(p.x - 440.0)))),
+    min(min(abs(p.y + 440.0), abs(p.y + 220.0)), min(abs(p.y), min(abs(p.y - 220.0), abs(p.y - 440.0))))
+  );
+  return dMin < 8.1 ? 0.024 : 0.184;
+}
+
+void main() {
+  vec2 quad[6] = vec2[](
+    vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
+    vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0)
+  );
+  vec2 q = quad[gl_VertexID];
+  vUV = q;
+
+  float fi = float(gl_InstanceID);
+  float r0 = h1(fi);
+  float cycle = floor(uTime * 1.9 + r0 * 17.0);
+  vAge = fract(uTime * 1.9 + r0 * 17.0);
+
+  vec3 fDir = normalize(vec3(uCamTarget.x - uCamPos.x, 0.0, uCamTarget.z - uCamPos.z) + vec3(0.0001, 0.0, 0.0));
+  vec2 boxC = uCamPos.xz + fDir.xz * 12.0;
+  float span = 38.0;
+  vec2 seedXZ = vec2(h1(fi * 1.3 + cycle * 0.7), h1(fi * 2.7 + cycle * 1.1)) * span;
+  vec2 rel = mod(seedXZ - (boxC - span * 0.5), span) - span * 0.5;
+  vec2 xz = boxC + rel;
+
+  float gy = onRoadHeight(xz);
+  float rad = 0.06 + vAge * 0.24;
+  vec3 wp = vec3(xz.x + q.x * rad, gy, xz.y + q.y * rad);
+  vDist = length(uCamPos - wp);
+  gl_Position = uVP * vec4(wp, 1.0);
+}`,
+
+  SPLASH_FRAG: `#version 300 es
+precision highp float;
+in vec2 vUV;
+in float vAge;
+in float vDist;
+
+uniform float uRain;
+uniform vec3 uSkyColor;
+uniform float uNightFactor;
+
+out vec4 fragColor;
+
+void main() {
+  float r = length(vUV);
+  float ring = smoothstep(0.24, 0.0, abs(r - 0.74));
+  float alpha = ring * (1.0 - vAge) * (1.0 - smoothstep(14.0, 32.0, vDist)) * uRain * 0.42;
+  if (alpha < 0.01) discard;
+  vec3 col = mix(uSkyColor + vec3(0.45), vec3(0.55, 0.65, 0.75), 0.35) * (1.0 - 0.62 * uNightFactor);
+  fragColor = vec4(col, alpha);
 }`,
 
   QUAD_VERT: `#version 300 es

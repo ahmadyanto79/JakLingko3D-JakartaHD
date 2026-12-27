@@ -6,8 +6,9 @@ window.AUDIO = (() => {
 
   // Engine & Exhaust Nodes
   let engSubOsc, engGrowlOsc1, engGrowlOsc2, engFilter, engExhaustRes, engGain, engDist;
-  // Wind & Road & Street Ambience Nodes
+  // Wind & Road & Street & Rain Ambience Nodes
   let windFilter, windGain, roadFilter, roadGain, streetFilter, streetGain;
+  let rainRoofFilter, rainRoofGain, rainHissFilter, rainHissGain;
   // Horn Nodes
   let hornOsc1, hornOsc2, hornGain;
 
@@ -18,6 +19,7 @@ window.AUDIO = (() => {
   let hornActive = false;
   let lastThrottle = 0;
   let crackleCooldown = 0;
+  let thunderCooldown = 8;
 
   const volumes = { master: 0.85, engine: 0.78, ambient: 0.72, music: 0.55 };
 
@@ -96,7 +98,7 @@ window.AUDIO = (() => {
     engExhaustRes.type = 'peaking';
     engExhaustRes.frequency.value = 145;
     engExhaustRes.Q.value = 2.4;
-    engExhaustRes.gain.value = 8.0; // Deep chesty exhaust resonance!
+    engExhaustRes.gain.value = 8.0;
 
     engGain = ctx.createGain();
     engGain.gain.value = 0.12;
@@ -117,7 +119,7 @@ window.AUDIO = (() => {
     engGrowlOsc1.start();
     engGrowlOsc2.start();
 
-    // 2. Wind Rush, Tire Road Noise & Jakarta Street Ambience
+    // 2. Wind Rush, Tire Road Noise, Rain Patter & Jakarta Street Ambience
     const noiseBuf = createNoiseBuffer(4);
 
     const windSrc = ctx.createBufferSource();
@@ -148,9 +150,30 @@ window.AUDIO = (() => {
     streetFilter.frequency.value = 620;
     streetFilter.Q.value = 0.55;
     streetGain = ctx.createGain();
-    streetGain.gain.value = 0.065; // Constant lively Jakarta street murmur
+    streetGain.gain.value = 0.065;
     streetSrc.connect(streetFilter); streetFilter.connect(streetGain); streetGain.connect(ambientBus);
     streetSrc.start();
+
+    const rainRoofSrc = ctx.createBufferSource();
+    rainRoofSrc.buffer = noiseBuf; rainRoofSrc.loop = true;
+    rainRoofFilter = ctx.createBiquadFilter();
+    rainRoofFilter.type = 'bandpass';
+    rainRoofFilter.frequency.value = 420;
+    rainRoofFilter.Q.value = 0.7;
+    rainRoofGain = ctx.createGain();
+    rainRoofGain.gain.value = 0.0;
+    rainRoofSrc.connect(rainRoofFilter); rainRoofFilter.connect(rainRoofGain); rainRoofGain.connect(ambientBus);
+    rainRoofSrc.start();
+
+    const rainHissSrc = ctx.createBufferSource();
+    rainHissSrc.buffer = noiseBuf; rainHissSrc.loop = true;
+    rainHissFilter = ctx.createBiquadFilter();
+    rainHissFilter.type = 'highpass';
+    rainHissFilter.frequency.value = 2200;
+    rainHissGain = ctx.createGain();
+    rainHissGain.gain.value = 0.0;
+    rainHissSrc.connect(rainHissFilter); rainHissFilter.connect(rainHissGain); rainHissGain.connect(ambientBus);
+    rainHissSrc.start();
 
     // 3. Dual-Tone Indonesian Angkot Klakson
     hornOsc1 = ctx.createOscillator(); hornOsc1.type = 'sawtooth'; hornOsc1.frequency.value = 370;
@@ -164,7 +187,26 @@ window.AUDIO = (() => {
     initialized = true;
   }
 
-  function update(dt, rpm, throttle, speedKmh, doorOpen, braking) {
+  function playDistantThunder() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const dur = 2.6;
+    const osc = ctx.createOscillator();
+    const filt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(62, t);
+    osc.frequency.exponentialRampToValueAtTime(30, t + dur);
+    filt.type = 'lowpass';
+    filt.frequency.value = 140;
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(filt); filt.connect(g); g.connect(ambientBus);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  }
+
+  function update(dt, rpm, throttle, speedKmh, doorOpen, braking, rainLevel = 0, wetness = 0) {
     if (!initialized || !ctx) return;
     const t = ctx.currentTime;
 
@@ -175,13 +217,11 @@ window.AUDIO = (() => {
     engGrowlOsc1.frequency.setTargetAtTime(baseFreq * 1.98, t, 0.03);
     engGrowlOsc2.frequency.setTargetAtTime(baseFreq * 3.01, t, 0.03);
 
-    // When throttle is pressed, exhaust filter opens wide so "knalpot mulai meraung"!
     const roarBoost = throttle > 0.15 ? (220 + rpmNorm * 980 + throttle * 360) : (130 + rpmNorm * 420);
     engFilter.frequency.setTargetAtTime(roarBoost, t, 0.04);
     engExhaustRes.frequency.setTargetAtTime(110 + rpmNorm * 170, t, 0.05);
     engGain.gain.setTargetAtTime(0.11 + rpmNorm * 0.19 + throttle * 0.14, t, 0.04);
 
-    // Exhaust burble/pop when lifting off throttle at high RPM
     crackleCooldown = Math.max(0, crackleCooldown - dt);
     if (lastThrottle > 0.5 && throttle < 0.1 && rpm > 2600 && crackleCooldown <= 0) {
       playExhaustPop();
@@ -189,18 +229,26 @@ window.AUDIO = (() => {
     }
     lastThrottle = throttle;
 
-    // Wind & Street Ambience Dynamics
+    // Wind, Wet-Road Tire Spray & Street Ambience Dynamics
     const spdNorm = Math.min(1, Math.abs(speedKmh) / 85);
     const doorExtra = doorOpen ? 0.05 : 0.0;
     windFilter.frequency.setTargetAtTime(240 + spdNorm * 1550, t, 0.08);
     windGain.gain.setTargetAtTime(0.03 + spdNorm * 0.22 + doorExtra * spdNorm, t, 0.08);
 
-    roadFilter.frequency.setTargetAtTime(130 + spdNorm * 580 + (braking && speedKmh > 12 ? 320 : 0), t, 0.06);
-    roadGain.gain.setTargetAtTime(spdNorm * 0.18 + (braking && speedKmh > 12 ? 0.07 : 0), t, 0.06);
+    roadFilter.frequency.setTargetAtTime(130 + spdNorm * (580 + wetness * 850) + (braking && speedKmh > 12 ? 320 : 0), t, 0.06);
+    roadGain.gain.setTargetAtTime(spdNorm * (0.18 + wetness * 0.22) + (braking && speedKmh > 12 ? 0.07 : 0), t, 0.06);
 
-    // Street ambience swells slightly when cruising past PKL stalls or sitting in macet!
-    const streetVol = 0.05 + (1.0 - spdNorm * 0.5) * 0.05 + (doorOpen ? 0.04 : 0);
+    const streetVol = (0.05 + (1.0 - spdNorm * 0.5) * 0.05 + (doorOpen ? 0.04 : 0)) * (1.0 - rainLevel * 0.4);
     streetGain.gain.setTargetAtTime(streetVol, t, 0.15);
+
+    // Rain Patter & Drizzle
+    rainRoofGain.gain.setTargetAtTime(rainLevel * 0.26, t, 0.15);
+    rainHissGain.gain.setTargetAtTime(rainLevel * (0.14 + (doorOpen ? 0.08 : 0)), t, 0.15);
+    thunderCooldown = Math.max(0, thunderCooldown - dt);
+    if (rainLevel > 0.65 && thunderCooldown <= 0 && Math.random() < dt * 0.12) {
+      playDistantThunder();
+      thunderCooldown = 14 + Math.random() * 14;
+    }
 
     // Occasional distant Jakarta street horn / traffic vibe
     if (Math.random() < dt * 0.09) {

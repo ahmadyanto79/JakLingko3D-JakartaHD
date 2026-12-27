@@ -155,9 +155,11 @@ window.ANGKOT = (() => {
     trim.addTarpSheet(0, 2.07, -0.42, 1.38, 2.25, 0.07, 6, 8, [0.04, 0.54, 0.96], 1.15, 0, 0);
     trim.addTarpSheet(0.95, 1.94, -0.45, 0.42, 1.95, 0.04, 3, 6, [0.96, 0.44, 0.06], 1.55, -0.42, 0);
 
-    // Windshield Wipers
-    trim.addBox(-0.32, 1.24, 1.89, 0.42, 0.025, 0.03, chassisBlk, rubberMat);
-    trim.addBox( 0.32, 1.24, 1.89, 0.42, 0.025, 0.03, chassisBlk, rubberMat);
+    // Pivoted Windshield Wiper Mesh (origin at pivot joint, blade extends along +Y to lie flush on tilted glass!)
+    const wiper = new MeshBuilder();
+    wiper.addCylinder(0, 0, 0, 0.022, 0.024, 0.03, 8, 'z', [0.06, 0.07, 0.08], rubberMat);
+    wiper.addBox(0, 0.14, 0.01, 0.018, 0.28, 0.014, [0.08, 0.09, 0.11], chromeMat);
+    wiper.addBox(0, 0.30, 0.014, 0.022, 0.42, 0.018, chassisBlk, rubberMat);
 
     // 3. Sliding Passenger Door (Left side +X)
     const door = new MeshBuilder();
@@ -240,6 +242,7 @@ window.ANGKOT = (() => {
     return {
       body: body.build(gl),
       trim: trim.build(gl),
+      wiper: wiper.build(gl),
       door: door.build(gl),
       glass: glass.build(gl),
       led: led.build(gl),

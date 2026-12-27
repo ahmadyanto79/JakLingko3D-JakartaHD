@@ -40,17 +40,24 @@ window.RENDERER = (() => {
     const shadowProg = createProgram(gl, S.SHADOW_VERT, S.SHADOW_FRAG);
     const skyProg    = createProgram(gl, S.SKY_VERT, S.SKY_FRAG);
     const pbrProg    = createProgram(gl, S.PBR_VERT, S.PBR_FRAG);
+    const rainProg   = createProgram(gl, S.RAIN_VERT, S.RAIN_FRAG);
+    const splashProg = createProgram(gl, S.SPLASH_VERT, S.SPLASH_FRAG);
     const ssaoProg   = createProgram(gl, S.QUAD_VERT, S.SSAO_FRAG);
     const compProg   = createProgram(gl, S.QUAD_VERT, S.COMPOSITE_FRAG);
 
     const uShadow = getUniforms(gl, shadowProg, ['uModel', 'uLightVP', 'uTime']);
-    const uSky    = getUniforms(gl, skyProg, ['uInvVP', 'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uGroundHaze', 'uTime', 'uNightFactor']);
+    const uSky    = getUniforms(gl, skyProg, ['uInvVP', 'uCamPos', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uGroundHaze', 'uTime', 'uNightFactor', 'uRain', 'uWetness']);
     const uPBR    = getUniforms(gl, pbrProg, [
       'uModel', 'uNormalMat', 'uVP', 'uLightVP', 'uTime', 'uShadowMap', 'uTex', 'uHasTex',
       'uCamPos', 'uSunDir', 'uSunColor', 'uFillDir', 'uFillColor', 'uSkyColor', 'uGroundColor',
-      'uNightFactor', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle',
+      'uNightFactor', 'uRain', 'uWetness', 'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower', 'uCabinLightPos', 'uCabinPower', 'uIsVehicle',
       'uTint', 'uTint2', 'uSkinTint'
     ]);
+    const uRain   = getUniforms(gl, rainProg, [
+      'uVP', 'uCamPos', 'uCamTarget', 'uTime', 'uRain', 'uSkyColor', 'uSunColor', 'uNightFactor',
+      'uHeadPosL', 'uHeadPosR', 'uHeadDir', 'uHeadPower'
+    ]);
+    const uSplash = getUniforms(gl, splashProg, ['uVP', 'uCamPos', 'uCamTarget', 'uTime', 'uRain', 'uSkyColor', 'uNightFactor']);
     const uSSAO   = getUniforms(gl, ssaoProg, ['uDepthTex', 'uInvProj', 'uProj', 'uResolution']);
     const uComp   = getUniforms(gl, compProg, ['uSceneTex', 'uSsaoTex', 'uDepthTex', 'uResolution', 'uExposure', 'uUseSSAO']);
 
@@ -119,61 +126,148 @@ window.RENDERER = (() => {
 
     resize(canvas.width || 1280, canvas.height || 720);
 
-    // Time-of-Day Presets (Default: Sore Cerah / Golden Afternoon — balanced dual lights, backlit tarps, mirror chrome vs matte rust)
-    const TIME_PRESETS = [
+    // Continuous 24h Jakarta Atmosphere Keyframes (Pagi -> Siang -> Sore -> Malam Otomatis!)
+    const TIME_KEYFRAMES = [
       {
-        name: 'Sore Cerah',
-        sunDir: [0.68, 0.42, 0.58],
-        sunColor: [2.85, 2.18, 1.48],
-        fillDir: [-0.65, 0.48, -0.55],
-        fillColor: [0.78, 1.04, 1.42],
-        skyZenith: [0.12, 0.36, 0.78],
-        skyHorizon: [0.92, 0.72, 0.56],
-        skyAmbient: [0.42, 0.50, 0.64],
-        groundAmbient: [0.16, 0.14, 0.12],
-        nightFactor: 0.0,
-        exposure: 1.08
+        h: 0.0, name: 'Malam',
+        sunDir: [-0.52, 0.58, -0.62], sunColor: [0.40, 0.54, 0.86],
+        fillDir: [0.55, 0.48, 0.60],  fillColor: [0.30, 0.36, 0.54],
+        skyZenith: [0.015, 0.032, 0.088], skyHorizon: [0.06, 0.09, 0.16],
+        skyAmbient: [0.09, 0.13, 0.22], groundAmbient: [0.055, 0.058, 0.075],
+        nightFactor: 0.94, exposure: 1.30
       },
       {
-        name: 'Pagi Jakarta',
-        sunDir: [-0.72, 0.46, 0.48],
-        sunColor: [2.70, 2.35, 1.92],
-        fillDir: [0.68, 0.50, -0.45],
-        fillColor: [0.80, 1.08, 1.42],
-        skyZenith: [0.14, 0.46, 0.90],
-        skyHorizon: [0.76, 0.86, 0.95],
-        skyAmbient: [0.48, 0.58, 0.72],
-        groundAmbient: [0.16, 0.15, 0.14],
-        nightFactor: 0.0,
-        exposure: 1.04
+        h: 5.1, name: 'Pagi',
+        sunDir: [-0.82, 0.28, 0.38], sunColor: [1.55, 1.02, 0.78],
+        fillDir: [0.68, 0.52, -0.42], fillColor: [0.46, 0.60, 0.88],
+        skyZenith: [0.08, 0.18, 0.44], skyHorizon: [0.66, 0.48, 0.46],
+        skyAmbient: [0.28, 0.32, 0.46], groundAmbient: [0.11, 0.10, 0.11],
+        nightFactor: 0.48, exposure: 1.18
       },
       {
-        name: 'Siang Terik',
-        sunDir: [0.32, 0.88, 0.35],
-        sunColor: [2.80, 2.68, 2.48],
-        fillDir: [-0.45, 0.48, -0.65],
-        fillColor: [0.82, 1.02, 1.36],
-        skyZenith: [0.10, 0.42, 0.88],
-        skyHorizon: [0.68, 0.82, 0.94],
-        skyAmbient: [0.50, 0.62, 0.76],
-        groundAmbient: [0.20, 0.18, 0.16],
-        nightFactor: 0.0,
-        exposure: 0.96
+        h: 7.4, name: 'Pagi',
+        sunDir: [-0.72, 0.46, 0.48], sunColor: [2.72, 2.38, 1.94],
+        fillDir: [0.68, 0.50, -0.45], fillColor: [0.80, 1.08, 1.42],
+        skyZenith: [0.14, 0.46, 0.90], skyHorizon: [0.78, 0.87, 0.96],
+        skyAmbient: [0.48, 0.58, 0.72], groundAmbient: [0.16, 0.15, 0.14],
+        nightFactor: 0.0, exposure: 1.04
       },
       {
-        name: 'Malam Syahdu',
-        sunDir: [-0.55, 0.58, -0.60],
-        sunColor: [0.42, 0.56, 0.88],
-        fillDir: [0.55, 0.48, 0.60],
-        fillColor: [0.32, 0.38, 0.56],
-        skyZenith: [0.02, 0.04, 0.10],
-        skyHorizon: [0.07, 0.10, 0.18],
-        skyAmbient: [0.10, 0.14, 0.24],
-        groundAmbient: [0.06, 0.06, 0.08],
-        nightFactor: 0.92,
-        exposure: 1.28
+        h: 12.5, name: 'Siang',
+        sunDir: [0.26, 0.89, 0.36], sunColor: [2.84, 2.70, 2.50],
+        fillDir: [-0.45, 0.48, -0.65], fillColor: [0.82, 1.02, 1.36],
+        skyZenith: [0.10, 0.42, 0.88], skyHorizon: [0.68, 0.82, 0.94],
+        skyAmbient: [0.50, 0.62, 0.76], groundAmbient: [0.20, 0.18, 0.16],
+        nightFactor: 0.0, exposure: 0.96
+      },
+      {
+        h: 16.6, name: 'Sore',
+        sunDir: [0.68, 0.42, 0.58], sunColor: [2.85, 2.18, 1.48],
+        fillDir: [-0.65, 0.48, -0.55], fillColor: [0.78, 1.04, 1.42],
+        skyZenith: [0.12, 0.36, 0.78], skyHorizon: [0.92, 0.72, 0.56],
+        skyAmbient: [0.42, 0.50, 0.64], groundAmbient: [0.16, 0.14, 0.12],
+        nightFactor: 0.0, exposure: 1.08
+      },
+      {
+        h: 18.2, name: 'Sore',
+        sunDir: [0.84, 0.27, 0.42], sunColor: [2.25, 1.15, 0.58],
+        fillDir: [-0.62, 0.50, -0.45], fillColor: [0.54, 0.68, 1.04],
+        skyZenith: [0.07, 0.16, 0.38], skyHorizon: [0.84, 0.42, 0.28],
+        skyAmbient: [0.28, 0.28, 0.40], groundAmbient: [0.11, 0.09, 0.09],
+        nightFactor: 0.42, exposure: 1.18
+      },
+      {
+        h: 19.8, name: 'Malam',
+        sunDir: [-0.55, 0.58, -0.60], sunColor: [0.42, 0.56, 0.88],
+        fillDir: [0.55, 0.48, 0.60], fillColor: [0.32, 0.38, 0.56],
+        skyZenith: [0.02, 0.04, 0.10], skyHorizon: [0.07, 0.10, 0.18],
+        skyAmbient: [0.10, 0.14, 0.24], groundAmbient: [0.06, 0.06, 0.08],
+        nightFactor: 0.92, exposure: 1.28
+      },
+      {
+        h: 24.0, name: 'Malam',
+        sunDir: [-0.52, 0.58, -0.62], sunColor: [0.40, 0.54, 0.86],
+        fillDir: [0.55, 0.48, 0.60],  fillColor: [0.30, 0.36, 0.54],
+        skyZenith: [0.015, 0.032, 0.088], skyHorizon: [0.06, 0.09, 0.16],
+        skyAmbient: [0.09, 0.13, 0.22], groundAmbient: [0.055, 0.058, 0.075],
+        nightFactor: 0.94, exposure: 1.30
       }
     ];
+
+    const TIME_PRESETS = [
+      TIME_KEYFRAMES[2], // Pagi Jakarta
+      TIME_KEYFRAMES[3], // Siang Terik
+      TIME_KEYFRAMES[4], // Sore Cerah
+      TIME_KEYFRAMES[6]  // Malam Syahdu
+    ];
+
+    function mixVec3(a, b, t) {
+      return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+    }
+
+    function getPeriodName(clockHour) {
+      const h24 = ((clockHour % 24) + 24) % 24;
+      if (h24 >= 5.0 && h24 < 10.0) return 'Pagi';
+      if (h24 >= 10.0 && h24 < 15.0) return 'Siang';
+      if (h24 >= 15.0 && h24 < 18.5) return 'Sore';
+      return 'Malam';
+    }
+
+    function evalAtmosphere(clockHour, rainLevel = 0) {
+      const h24 = ((clockHour % 24) + 24) % 24;
+      let a = TIME_KEYFRAMES[0], b = TIME_KEYFRAMES[1];
+      for (let i = 0; i < TIME_KEYFRAMES.length - 1; i++) {
+        if (h24 >= TIME_KEYFRAMES[i].h && h24 <= TIME_KEYFRAMES[i + 1].h) {
+          a = TIME_KEYFRAMES[i];
+          b = TIME_KEYFRAMES[i + 1];
+          break;
+        }
+      }
+      const span = Math.max(0.001, b.h - a.h);
+      const rawT = (h24 - a.h) / span;
+      const t = 0.5 - 0.5 * Math.cos(rawT * Math.PI);
+
+      let sunDir = mixVec3(a.sunDir, b.sunDir, t);
+      const sdLen = Math.hypot(sunDir[0], sunDir[1], sunDir[2]) || 1;
+      sunDir = [sunDir[0] / sdLen, Math.max(0.24, sunDir[1] / sdLen), sunDir[2] / sdLen];
+
+      let fillDir = mixVec3(a.fillDir, b.fillDir, t);
+      const fdLen = Math.hypot(fillDir[0], fillDir[1], fillDir[2]) || 1;
+      fillDir = [fillDir[0] / fdLen, fillDir[1] / fdLen, fillDir[2] / fdLen];
+
+      const nightFactor = a.nightFactor + (b.nightFactor - a.nightFactor) * t;
+      const sunScale = 1.0 - rainLevel * 0.68;
+      const rawSun = mixVec3(a.sunColor, b.sunColor, t);
+      const sunColor = [rawSun[0] * sunScale, rawSun[1] * sunScale, rawSun[2] * sunScale];
+
+      const rawFill = mixVec3(a.fillColor, b.fillColor, t);
+      const rainFill = [0.46 * (1 - nightFactor * 0.6), 0.56 * (1 - nightFactor * 0.55), 0.72 * (1 - nightFactor * 0.45)];
+      const fillColor = mixVec3(rawFill, rainFill, rainLevel * 0.65);
+
+      const rawSkyAmb = mixVec3(a.skyAmbient, b.skyAmbient, t);
+      const rainSkyAmb = mixVec3([0.28, 0.34, 0.42], [0.06, 0.08, 0.13], nightFactor);
+      const skyAmbient = mixVec3(rawSkyAmb, rainSkyAmb, rainLevel * 0.6);
+
+      const exposure = (a.exposure + (b.exposure - a.exposure) * t) + rainLevel * 0.10;
+
+      return {
+        name: getPeriodName(h24),
+        sunDir,
+        sunColor,
+        fillDir,
+        fillColor,
+        skyZenith: mixVec3(a.skyZenith, b.skyZenith, t),
+        skyHorizon: mixVec3(a.skyHorizon, b.skyHorizon, t),
+        skyAmbient,
+        groundAmbient: mixVec3(a.groundAmbient, b.groundAmbient, t),
+        nightFactor,
+        exposure
+      };
+    }
 
     const proj = mat4Identity();
     const invProj = mat4Identity();
@@ -193,16 +287,17 @@ window.RENDERER = (() => {
 
     function render(scene) {
       const {
-        time, camPos, camTarget, fov, timeIdx, qualitySSAO,
+        time, camPos, camTarget, fov, timeIdx = 0, clockHour, rainLevel = 0, wetness = 0, qualitySSAO,
         drawCallsOpaque, drawCallsTransparent, shadowCasters,
         headPosL, headPosR, headDir, headPower, cabinPos, cabinPower, focusTarget
       } = scene;
 
-      const tp = TIME_PRESETS[timeIdx % TIME_PRESETS.length];
-      const sdLen = Math.hypot(...tp.sunDir);
-      const sunDir = tp.sunDir.map(v => v / sdLen);
-      const fdLen = Math.hypot(...tp.fillDir);
-      const fillDir = tp.fillDir.map(v => v / fdLen);
+      const tp = (typeof clockHour === 'number' && Number.isFinite(clockHour))
+        ? evalAtmosphere(clockHour, rainLevel)
+        : evalAtmosphere(TIME_PRESETS[timeIdx % TIME_PRESETS.length].h, rainLevel);
+
+      const sunDir = tp.sunDir;
+      const fillDir = tp.fillDir;
 
       // Compute Camera Matrices
       mat4Perspective(proj, fov, w / h, 0.25, 900.0);
@@ -261,6 +356,8 @@ window.RENDERER = (() => {
       gl.uniform3fv(uSky.uGroundHaze, tp.groundAmbient);
       gl.uniform1f(uSky.uTime, time);
       gl.uniform1f(uSky.uNightFactor, tp.nightFactor);
+      gl.uniform1f(uSky.uRain, rainLevel);
+      gl.uniform1f(uSky.uWetness, wetness);
       gl.bindVertexArray(emptyVAO);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -280,6 +377,8 @@ window.RENDERER = (() => {
       gl.uniform3fv(uPBR.uSkyColor, tp.skyAmbient);
       gl.uniform3fv(uPBR.uGroundColor, tp.groundAmbient);
       gl.uniform1f(uPBR.uNightFactor, tp.nightFactor);
+      gl.uniform1f(uPBR.uRain, rainLevel);
+      gl.uniform1f(uPBR.uWetness, wetness);
       gl.uniform3fv(uPBR.uHeadPosL, headPosL);
       gl.uniform3fv(uPBR.uHeadPosR, headPosR);
       gl.uniform3fv(uPBR.uHeadDir, headDir);
@@ -351,6 +450,40 @@ window.RENDERER = (() => {
         gl.uniform1i(uPBR.uTex, 1);
         drawMesh(dc.mesh);
       }
+
+      // === PASS 2B: INSTANCED 3D FALLING RAIN STREAKS & GROUND SPLASH RIPPLES ===
+      if (rainLevel > 0.015) {
+        gl.disable(gl.CULL_FACE);
+        gl.bindVertexArray(emptyVAO);
+
+        // Ground Splash Rings
+        gl.useProgram(splashProg);
+        gl.uniformMatrix4fv(uSplash.uVP, false, vp);
+        gl.uniform3fv(uSplash.uCamPos, camPos);
+        gl.uniform3fv(uSplash.uCamTarget, camTarget);
+        gl.uniform1f(uSplash.uTime, time);
+        gl.uniform1f(uSplash.uRain, rainLevel);
+        gl.uniform3fv(uSplash.uSkyColor, tp.skyAmbient);
+        gl.uniform1f(uSplash.uNightFactor, tp.nightFactor);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.floor(60 + rainLevel * 440));
+
+        // 3D Falling Rain Streaks catching Headlights
+        gl.useProgram(rainProg);
+        gl.uniformMatrix4fv(uRain.uVP, false, vp);
+        gl.uniform3fv(uRain.uCamPos, camPos);
+        gl.uniform3fv(uRain.uCamTarget, camTarget);
+        gl.uniform1f(uRain.uTime, time);
+        gl.uniform1f(uRain.uRain, rainLevel);
+        gl.uniform3fv(uRain.uSkyColor, tp.skyAmbient);
+        gl.uniform3fv(uRain.uSunColor, tp.sunColor);
+        gl.uniform1f(uRain.uNightFactor, tp.nightFactor);
+        gl.uniform3fv(uRain.uHeadPosL, headPosL);
+        gl.uniform3fv(uRain.uHeadPosR, headPosR);
+        gl.uniform3fv(uRain.uHeadDir, headDir);
+        gl.uniform1f(uRain.uHeadPower, headPower);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, Math.floor(180 + rainLevel * 1850));
+      }
+
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       gl.enable(gl.CULL_FACE);
@@ -388,7 +521,7 @@ window.RENDERER = (() => {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    return { gl, resize, render, TIME_PRESETS };
+    return { gl, resize, render, TIME_PRESETS, evalAtmosphere, getPeriodName };
   }
 
   return { createRenderer };
